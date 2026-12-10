@@ -13,7 +13,7 @@ on:
   workflow_call:
     inputs:
       mode:
-        description: "check corrects the VERSION file of a pull request branch and warns about forks; compute only reports the values. Neither mode fails the run on a wrong version: main overwrites the file at release."
+        description: "check corrects the VERSION file of a pull request branch and warns about forks and branches that reject pushes; compute only reports the values. Neither mode fails the run on a wrong version: main overwrites the file at release."
         required: false
         type: string
         default: compute
@@ -289,6 +289,7 @@ jobs:
           # unchanged file produces no commit.
           if git diff --quiet -- VERSION; then
             echo "VERSION already contains ${NEW_VERSION}; nothing to push."
+            echo "result=current" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
@@ -298,8 +299,24 @@ jobs:
           # pushes nothing, so this cannot loop.
           git add VERSION
           git commit -m "chore: bump version to ${NEW_VERSION}"
-          git push origin "HEAD:refs/heads/${PR_BRANCH}"
+
+          # The branch ruleset requires status checks on every branch, which
+          # rejects direct pushes by the workflow token. The release recomputes
+          # VERSION on main anyway, so a rejected push is reported as a warning
+          # for the author instead of failing the pull request check.
+          PUSH_STATUS=0
+          PUSH_OUTPUT=$(git push origin "HEAD:refs/heads/${PR_BRANCH}" 2>&1) || PUSH_STATUS=$?
+          if [ "$PUSH_STATUS" -ne 0 ]; then
+            echo "$PUSH_OUTPUT"
+            if grep -q "GH013" <<< "$PUSH_OUTPUT"; then
+              echo "::warning::VERSION could not be pushed to ${PR_BRANCH}: the branch ruleset blocks direct pushes. Set VERSION to ${NEW_VERSION} in the pull request."
+              echo "result=blocked" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            exit "$PUSH_STATUS"
+          fi
           echo "VERSION corrected from ${OLD_VERSION} to ${NEW_VERSION} on ${PR_BRANCH}."
+          echo "result=pushed" >> "$GITHUB_OUTPUT"
 
       - name: Summary
         if: always()
@@ -309,8 +326,17 @@ jobs:
           echo "- Branch: \`${{ inputs.pr_branch }}\`" >> "$GITHUB_STEP_SUMMARY"
           echo "- \`VERSION\`: \`${{ needs.resolve.outputs.actual }}\` → \`${{ needs.resolve.outputs.expected }}\`" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
-          if [ "${{ steps.correct.outcome }}" = "success" ]; then
-            echo "✅ Pushed the computed version to the pull request branch." >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "❌ \`VERSION\` could not be corrected — check the log above." >> "$GITHUB_STEP_SUMMARY"
-          fi
+          case "${{ steps.correct.outputs.result }}" in
+            pushed)
+              echo "✅ Pushed the computed version to the pull request branch." >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            current)
+              echo "✅ \`VERSION\` already contains the computed version — nothing to push." >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            blocked)
+              echo "⚠️ The branch ruleset blocked the automatic push — set \`VERSION\` to \`${{ needs.resolve.outputs.expected }}\` in the pull request." >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            *)
+              echo "❌ \`VERSION\` could not be corrected — check the log above." >> "$GITHUB_STEP_SUMMARY"
+              ;;
+          esac
