@@ -43,6 +43,20 @@
     return Number(n).toLocaleString("en-US");
   }
 
+  function formatLastClaimed(iso) {
+    if (!iso) return "\u2014";
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime()) || date.getUTCFullYear() <= 1) return "\u2014";
+    return date.toLocaleString("en-GB", {
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    });
+  }
+
   function escapeHTML(str) {
     const d = document.createElement("div");
     d.textContent = str;
@@ -114,7 +128,7 @@
       currentSort.dir = currentSort.dir === "asc" ? "desc" : "asc";
     } else {
       currentSort.key = key;
-      currentSort.dir = key === "count" || key === "amount" ? "desc" : "asc";
+      currentSort.dir = key === "count" || key === "amount" || key === "last_at" ? "desc" : "asc";
     }
     updateSortIndicators();
     renderTable(lastEntries);
@@ -165,13 +179,13 @@
     const tbody = document.getElementById("events-body");
 
     if (sorted.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="5" class="table-message">No events found</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="6" class="table-message">No events found</td></tr>';
       return;
     }
 
     tbody.innerHTML = sorted
       .map(function (e) {
-        return "<tr>" + "<td>" + escapeHTML(e.event) + "</td>" + "<td>" + escapeHTML(e.streamer) + "</td>" + "<td>" + escapeHTML(e.account) + "</td>" + "<td>" + formatPoints(e.count) + "</td>" + '<td class="points">' + formatPoints(e.amount) + "</td>" + "</tr>";
+        return "<tr>" + "<td>" + escapeHTML(e.event) + "</td>" + "<td>" + escapeHTML(e.streamer) + "</td>" + "<td>" + escapeHTML(e.account) + "</td>" + '<td class="last-claimed">' + escapeHTML(formatLastClaimed(e.last_at)) + "</td>" + "<td>" + formatPoints(e.count) + "</td>" + '<td class="points">' + formatPoints(e.amount) + "</td>" + "</tr>";
       })
       .join("");
   }
