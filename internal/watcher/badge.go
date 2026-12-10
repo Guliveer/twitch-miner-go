@@ -429,6 +429,10 @@ func (bw *BadgeWatcher) loadCampaigns(ctx context.Context) ([]badgeCampaign, err
 		if len(matches) > 0 {
 			fields = append(fields, "badge_matches", strings.Join(matches, ", "))
 		}
+		if reason == badgeSkipReasonNoMatch {
+			bw.log.Debug("Badge catalog watch reward skipped", fields...)
+			return
+		}
 		bw.log.Warn("Badge catalog watch reward skipped", fields...)
 	})
 	if err != nil {
