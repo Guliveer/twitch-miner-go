@@ -109,14 +109,21 @@
   // ── Sort state ───────────────────────────────────────────────────────
   let currentSort = { key: "amount", dir: "desc" };
 
+  function sortValue(entry, key) {
+    // Timestamps must compare as instants: RFC 3339 fractions are optional,
+    // so a plain string compare orders "...:22Z" after "...:22.5Z".
+    if (key === "last_at") {
+      const time = Date.parse(entry.last_at);
+      return Number.isNaN(time) ? 0 : time;
+    }
+    const value = entry[key];
+    return typeof value === "string" ? value.toLowerCase() : value;
+  }
+
   function sortEntries(entries, key, dir) {
     return entries.slice().sort(function (a, b) {
-      var va = a[key],
-        vb = b[key];
-      if (typeof va === "string") {
-        va = va.toLowerCase();
-        vb = vb.toLowerCase();
-      }
+      const va = sortValue(a, key),
+        vb = sortValue(b, key);
       if (va < vb) return dir === "asc" ? -1 : 1;
       if (va > vb) return dir === "asc" ? 1 : -1;
       return 0;
