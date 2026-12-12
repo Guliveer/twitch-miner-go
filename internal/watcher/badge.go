@@ -429,7 +429,10 @@ func (bw *BadgeWatcher) loadCampaigns(ctx context.Context) ([]badgeCampaign, err
 		if len(matches) > 0 {
 			fields = append(fields, "badge_matches", strings.Join(matches, ", "))
 		}
-		if reason == badgeSkipReasonNoMatch {
+		// A non-matching or ambiguous reward only means this campaign does not
+		// prove a badge. Both are routine across the whole catalog, so they are
+		// debug detail rather than warnings.
+		if reason == badgeSkipReasonNoMatch || reason == badgeSkipReasonAmbiguous {
 			bw.log.Debug("Badge catalog watch reward skipped", fields...)
 			return
 		}
