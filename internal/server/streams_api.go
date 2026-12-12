@@ -171,11 +171,12 @@ type historyAggregate struct {
 // ---- event types ----
 
 type eventLogEntry struct {
-	Account  string `json:"account"`
-	Streamer string `json:"streamer"`
-	Event    string `json:"event"`
-	Count    int    `json:"count"`
-	Amount   int    `json:"amount"`
+	Account  string    `json:"account"`
+	Streamer string    `json:"streamer"`
+	Event    string    `json:"event"`
+	Count    int       `json:"count"`
+	Amount   int       `json:"amount"`
+	LastAt   time.Time `json:"last_at"`
 }
 
 // eventCategories groups event reasons into UI-filterable buckets.
@@ -614,6 +615,7 @@ func (s *AnalyticsServer) handleEventLogs(w http.ResponseWriter, r *http.Request
 				Event:    event,
 				Count:    hist.Counter,
 				Amount:   hist.Amount,
+				LastAt:   hist.LastAt,
 			})
 		}
 		st.Mu.RUnlock()

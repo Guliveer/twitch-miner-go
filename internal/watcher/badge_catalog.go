@@ -268,6 +268,13 @@ func fetchJSON(ctx context.Context, client *http.Client, url string, dst any) er
 	return nil
 }
 
+// Reasons reported to the badge catalog skip logger.
+const (
+	badgeSkipReasonNoMatch   = "no badge match"
+	badgeSkipReasonAmbiguous = "ambiguous badge matches"
+	badgeSkipReasonMissingID = "missing campaign ID"
+)
+
 type badgeCatalogSkipLogger func(campaign, reward, reason string, matches []string)
 
 func loadBadgeCampaigns(ctx context.Context, client *http.Client, dropsURL, badgesURL string, now time.Time, logSkip badgeCatalogSkipLogger) ([]badgeCampaign, error) {
@@ -305,7 +312,7 @@ func loadBadgeCampaigns(ctx context.Context, client *http.Client, dropsURL, badg
 			}
 			if strings.TrimSpace(campaign.ID) == "" {
 				if logSkip != nil {
-					logSkip(campaign.Name, "", "missing campaign ID", nil)
+					logSkip(campaign.Name, "", badgeSkipReasonMissingID, nil)
 				}
 				continue
 			}
@@ -323,7 +330,7 @@ func loadBadgeCampaigns(ctx context.Context, client *http.Client, dropsURL, badg
 				if rewardAmbiguous {
 					hadAmbiguousDrop = true
 					if logSkip != nil {
-						logSkip(campaign.Name, drop.Name, "ambiguous badge matches", rewardMatches)
+						logSkip(campaign.Name, drop.Name, badgeSkipReasonAmbiguous, rewardMatches)
 					}
 					// Keep clean matches from this campaign; ambiguous drops remain
 					// visible in logs but are not treated as owned-badge evidence.
@@ -339,7 +346,7 @@ func loadBadgeCampaigns(ctx context.Context, client *http.Client, dropsURL, badg
 			}
 			if len(matches) == 0 {
 				if watchDrops > 0 && !hadAmbiguousDrop && logSkip != nil {
-					logSkip(campaign.Name, lastUnmatchedDrop, "no badge match", nil)
+					logSkip(campaign.Name, lastUnmatchedDrop, badgeSkipReasonNoMatch, nil)
 				}
 				continue
 			}

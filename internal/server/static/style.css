@@ -592,6 +592,12 @@ td.points {
   white-space: nowrap;
 }
 
+td.last-claimed {
+  font-family: var(--dp-typography-mono);
+  font-size: var(--dp-type-small);
+  white-space: nowrap;
+}
+
 .table-message {
   padding: 32px 16px;
   color: var(--dp-color-meta);

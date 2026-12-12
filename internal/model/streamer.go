@@ -55,8 +55,9 @@ type PointsMultiplier struct {
 
 // HistoryEntry tracks cumulative points earned for a specific reason code.
 type HistoryEntry struct {
-	Counter int `json:"counter"`
-	Amount  int `json:"amount"`
+	Counter int       `json:"counter"`
+	Amount  int       `json:"amount"`
+	LastAt  time.Time `json:"last_at,omitzero"`
 }
 
 // NewStreamer creates a new Streamer with sensible defaults.
@@ -111,6 +112,7 @@ func (s *Streamer) UpdateHistory(reasonCode string, earned int, counter int) {
 	}
 	s.History[reasonCode].Counter += counter
 	s.History[reasonCode].Amount += earned
+	s.History[reasonCode].LastAt = time.Now()
 }
 
 // MarkWatchStreakEarned records that Twitch has paid out the watch streak for
