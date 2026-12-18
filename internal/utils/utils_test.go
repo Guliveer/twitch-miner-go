@@ -44,6 +44,11 @@ func TestMillify(t *testing.T) {
 		{-5000, 2, "-5K"},
 		{50_000, 2, "50K"},
 		{100, -1, "100"}, // negative precision falls back to 2, still < 1K
+		{999_999, 0, "1M"},
+		{999_999_999, 0, "1B"},
+		{999_999_999_999, 0, "1T"},
+		{999_999_999_999_999, 0, "1Q"},
+		{-999_999, 0, "-1M"},
 	}
 	for _, tc := range cases {
 		if got := Millify(tc.n, tc.precision); got != tc.want {
