@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"runtime"
 	"runtime/debug"
+	"strconv"
 	"strings"
 )
 
@@ -88,10 +89,15 @@ func Millify(n int, precision int) string {
 		{1e3, "K"},
 	}
 
-	for _, s := range suffixes {
+	for i, s := range suffixes {
 		if abs >= s.threshold {
-			val := abs / s.threshold
-			formatted := formatFloat(val, precision)
+			formatted := formatFloat(abs/s.threshold, precision)
+			rounded, err := strconv.ParseFloat(formatted, 64)
+			if err == nil && rounded >= 1000 && i > 0 {
+				next := suffixes[i-1]
+				formatted = formatFloat(abs/next.threshold, precision)
+				return sign + formatted + next.suffix
+			}
 			return sign + formatted + s.suffix
 		}
 	}
