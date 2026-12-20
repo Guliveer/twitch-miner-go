@@ -37,6 +37,11 @@ func (s *Server) createBackup(name string, data []byte) error {
 
 	id := time.Now().UTC().Format("20060102T150405.000000000Z")
 	target := filepath.Join(dir, id+".yaml")
+	if _, err := os.Stat(target); err == nil {
+		return fmt.Errorf("backup timestamp collision")
+	} else if !os.IsNotExist(err) {
+		return err
+	}
 	tmp, err := os.CreateTemp(dir, ".backup-*.tmp")
 	if err != nil {
 		return err
