@@ -5,7 +5,6 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/Guliveer/twitch-miner-go/internal/model"
 )
 
 type runtimeMetrics struct {
@@ -65,4 +64,3 @@ func (s *AnalyticsServer) handleRuntime(w http.ResponseWriter, _ *http.Request) 
 	writeJSON(w, http.StatusOK, metrics)
 }
 
-var _ = model.Streamer{}
