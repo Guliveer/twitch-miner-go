@@ -120,6 +120,7 @@
       '<div class="watch-health-header"><span>Watch health</span><span class="badge health-' + escapeHTML(status) + '">' + escapeHTML(label) + "</span></div>" +
       '<div class="watch-health-meta">Last event attempt: ' + escapeHTML(formatTimestamp(streamer.last_watch_attempt_at)) + "</div>" +
       '<div class="watch-health-meta">Last Spade response: ' + escapeHTML(formatTimestamp(streamer.last_watch_accepted_at)) + "</div>" +
+      (streamer.stalled_cooldown_until ? '<div class="watch-health-meta">Cooldown until: ' + escapeHTML(formatTimestamp(streamer.stalled_cooldown_until)) + "</div>" : "") +
       "</div>"
     );
   }
