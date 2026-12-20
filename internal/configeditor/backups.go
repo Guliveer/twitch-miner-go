@@ -217,7 +217,7 @@ func (s *Server) handleRestoreBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sendJSON(w, http.StatusOK, map[string]any{
-		"name": name, "message": "Configuration restored", "warnings": configDiagnostics(cfg),
+		"name": name, "message": "Configuration restored",
 	})
 }
 
