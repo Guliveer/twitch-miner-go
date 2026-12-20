@@ -82,6 +82,7 @@ internal/
 │   └── team.go          Discover streams by Twitch team (poll loop)
 │
 ├── server/              Built-in HTTP analytics server
+│   ├── streams_api.go   Streamer, stats, and paginated event-log APIs; event logs support filtered CSV/JSON exports
 │   ├── analytics.go     Dashboard data, route registration, HTTP Basic Auth
 │   ├── handlers.go      HTTP handlers (health, streamers, stats, test-notification, etc.)
 │   └── accounts_api.go  REST API for account CRUD (DB mode only; returns 501 otherwise)
@@ -245,3 +246,17 @@ Event fires in miner/
 **One config-editor package serves both entry points.** `internal/configeditor` is imported by the main binary to embed the editor on `127.0.0.1:8070`, and by the standalone `cmd/config-editor` binary. This keeps the editor UI and save/validation logic in a single place, so the embedded and standalone variants never drift apart.
 
 **The tray is a thin launcher, not a feature dependency.** `internal/tray` only opens URLs and triggers graceful shutdown through the root context. The miner core does not import `tray`, and the tray can be compiled out via `-no-tray` / `NO_TRAY` without affecting any mining logic.
+
+
+## Event log API
+
+The analytics server exposes the aggregated event history through `GET /api/events`.
+Account, channel, category, and event filters can be combined with inclusive RFC 3339
+`from` and `to` timestamps. Use `limit` and `offset` for bounded pagination;
+the response includes the total number of matching rows and the current page.
+
+Set `format=csv` or `format=json` to download the complete filtered result set.
+CSV columns are `account`, `streamer`, `event`, `count`, `amount`, and
+`last_at`. These are aggregated history counters and their last-update timestamps,
+not a raw record of every individual event. Severity filtering is not available
+because the stored event history does not currently include severity metadata.
