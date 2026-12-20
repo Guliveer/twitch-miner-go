@@ -568,84 +568,89 @@ func (s *AnalyticsServer) handleFilters(w http.ResponseWriter, _ *http.Request) 
 	})
 }
 
-func (s *AnalyticsServer) handleEventLogs(w http.ResponseWriter, r *http.Request) {
+type eventLogFilters struct {
+	account  string
+	channel  string
+	category string
+	event    string
+	from     *time.Time
+	to       *time.Time
+	allowed  map[string]bool
+}
+
+func parseEventLogFilters(r *http.Request) (eventLogFilters, string) {
 	query := r.URL.Query()
-	accountFilter := strings.ToLower(query.Get("account"))
-	channelFilter := strings.ToLower(query.Get("channel"))
-	categoryFilter := strings.ToLower(query.Get("category"))
-	eventFilter := strings.ToUpper(query.Get("event"))
-
-	from, err := parseEventTime(query.Get("from"))
+	filters := eventLogFilters{
+		account:  strings.ToLower(query.Get("account")),
+		channel:  strings.ToLower(query.Get("channel")),
+		category: strings.ToLower(query.Get("category")),
+		event:    strings.ToUpper(query.Get("event")),
+	}
+	var err error
+	filters.from, err = parseEventTime(query.Get("from"))
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "invalid from timestamp; use RFC3339"})
-		return
+		return filters, "invalid from timestamp; use RFC3339"
 	}
-	to, err := parseEventTime(query.Get("to"))
+	filters.to, err = parseEventTime(query.Get("to"))
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "invalid to timestamp; use RFC3339"})
-		return
+		return filters, "invalid to timestamp; use RFC3339"
 	}
-	if from != nil && to != nil && from.After(*to) {
-		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "from timestamp must not be after to timestamp"})
-		return
+	if filters.from != nil && filters.to != nil && filters.from.After(*filters.to) {
+		return filters, "from timestamp must not be after to timestamp"
 	}
-
-	var allowedEvents map[string]bool
-	if categoryFilter != "" {
-		if events, ok := eventCategories[categoryFilter]; ok {
-			allowedEvents = make(map[string]bool, len(events))
-			for _, e := range events {
-				allowedEvents[e] = true
-			}
+	if events, ok := eventCategories[filters.category]; filters.category != "" && ok {
+		filters.allowed = make(map[string]bool, len(events))
+		for _, event := range events {
+			filters.allowed[event] = true
 		}
 	}
+	return filters, ""
+}
 
-	var entries []eventLogEntry
-	for _, st := range s.getStreamers() {
-		if accountFilter != "" && !strings.EqualFold(st.AccountUsername, accountFilter) {
+func matchesEventLogFilters(event string, lastAt time.Time, filters eventLogFilters) bool {
+	if filters.event != "" && event != filters.event {
+		return false
+	}
+	if filters.allowed != nil && !filters.allowed[event] {
+		return false
+	}
+	if filters.from != nil && lastAt.Before(*filters.from) {
+		return false
+	}
+	return filters.to == nil || !lastAt.After(*filters.to)
+}
+
+func collectEventLogEntries(streamers []*model.Streamer, filters eventLogFilters) []eventLogEntry {
+	entries := make([]eventLogEntry, 0)
+	for _, streamer := range streamers {
+		if filters.account != "" && !strings.EqualFold(streamer.AccountUsername, filters.account) {
 			continue
 		}
-
-		st.Mu.RLock()
-		streamerName := st.DisplayName
+		streamer.Mu.RLock()
+		streamerName := streamer.DisplayName
 		if streamerName == "" {
-			streamerName = st.Username
+			streamerName = streamer.Username
 		}
-		if channelFilter != "" {
-			usernameMatch := strings.Contains(strings.ToLower(st.Username), channelFilter)
-			displayNameMatch := strings.Contains(strings.ToLower(streamerName), channelFilter)
-			if !usernameMatch && !displayNameMatch {
-				st.Mu.RUnlock()
-				continue
-			}
+		if filters.channel != "" &&
+			!strings.Contains(strings.ToLower(streamer.Username), filters.channel) &&
+			!strings.Contains(strings.ToLower(streamerName), filters.channel) {
+			streamer.Mu.RUnlock()
+			continue
 		}
-		for event, hist := range st.History {
-			if eventFilter != "" && event != eventFilter {
-				continue
-			}
-			if allowedEvents != nil && !allowedEvents[event] {
-				continue
-			}
-			if from != nil && hist.LastAt.Before(*from) {
-				continue
-			}
-			if to != nil && hist.LastAt.After(*to) {
+		for event, history := range streamer.History {
+			if !matchesEventLogFilters(event, history.LastAt, filters) {
 				continue
 			}
 			entries = append(entries, eventLogEntry{
-				Account:  st.AccountUsername,
+				Account:  streamer.AccountUsername,
 				Streamer: streamerName,
 				Event:    event,
-				Count:    hist.Counter,
-				Amount:   hist.Amount,
-				LastAt:   hist.LastAt,
+				Count:    history.Counter,
+				Amount:   history.Amount,
+				LastAt:   history.LastAt,
 			})
 		}
-		st.Mu.RUnlock()
-	}
-
-	if entries == nil {
-		entries = []eventLogEntry{}
+		streamer.Mu.RUnlock()
 	}
 	sort.Slice(entries, func(i, j int) bool {
 		if entries[i].LastAt.Equal(entries[j].LastAt) {
@@ -659,8 +664,18 @@ func (s *AnalyticsServer) handleEventLogs(w http.ResponseWriter, r *http.Request
 		}
 		return entries[i].LastAt.After(entries[j].LastAt)
 	})
+	return entries
+}
 
-	switch query.Get("format") {
+func (s *AnalyticsServer) handleEventLogs(w http.ResponseWriter, r *http.Request) {
+	filters, validationError := parseEventLogFilters(r)
+	if validationError != "" {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: validationError})
+		return
+	}
+	entries := collectEventLogEntries(s.getStreamers(), filters)
+
+	switch r.URL.Query().Get("format") {
 	case "csv":
 		writeEventLogsCSV(w, entries)
 		return
@@ -668,9 +683,9 @@ func (s *AnalyticsServer) handleEventLogs(w http.ResponseWriter, r *http.Request
 		w.Header().Set("Content-Disposition", `attachment; filename="event-logs.json"`)
 	}
 
-	p := parsePagination(r)
-	if p.Limit > 0 || p.Offset > 0 {
-		writeJSON(w, http.StatusOK, applyPagination(entries, p))
+	pagination := parsePagination(r)
+	if pagination.Limit > 0 || pagination.Offset > 0 {
+		writeJSON(w, http.StatusOK, applyPagination(entries, pagination))
 		return
 	}
 	writeJSON(w, http.StatusOK, entries)
