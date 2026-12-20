@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/Guliveer/twitch-miner-go/internal/config"
 )
 
 func newTestConfigServer(t *testing.T) *AnalyticsServer {
@@ -227,5 +229,29 @@ func TestConfigGenerate_YAMLContainsAllFields(t *testing.T) {
 		if !strings.Contains(yamlContent, key+":") {
 			t.Errorf("expected yaml to contain %s", key)
 		}
+	}
+}
+
+
+func TestConfigValidateReturnsWarningsWithoutInvalidatingConfig(t *testing.T) {
+	s := newTestConfigServer(t)
+	cfg := minimalAccountCfg("alice")
+	cfg["max_watch_streams"] = float64(5)
+	cfg["badge_watcher"] = map[string]any{"enabled": true, "streamer_limit": float64(1)}
+	cfg["priority"] = []any{"DROPS", "ORDER"}
+
+	rr := configRequest(t, s, http.MethodPost, "/api/config/validate", cfg)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected advisory settings to remain valid, got %d: %s", rr.Code, rr.Body.String())
+	}
+	var out struct {
+		Valid    bool               `json:"valid"`
+		Warnings []config.Diagnostic `json:"warnings"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decoding response: %v", err)
+	}
+	if !out.Valid || len(out.Warnings) < 2 {
+		t.Fatalf("expected valid config with warnings, got %+v", out)
 	}
 }
