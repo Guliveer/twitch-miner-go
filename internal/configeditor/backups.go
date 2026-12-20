@@ -4,11 +4,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"net/http"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
-
-	"net/http"
 
 	"gopkg.in/yaml.v3"
 )
@@ -95,9 +96,11 @@ func (s *Server) pruneBackups(name string) error {
 	if err != nil {
 		return err
 	}
-	for _, entry := range entries[backupRetention:] {
-		if err := os.Remove(filepath.Join(s.backupDir(name), entry.Name())); err != nil && !os.IsNotExist(err) {
-			return err
+	if len(entries) > backupRetention {
+		for _, entry := range entries[backupRetention:] {
+			if err := os.Remove(filepath.Join(s.backupDir(name), entry.Name())); err != nil && !os.IsNotExist(err) {
+				return err
+			}
 		}
 	}
 	return nil
