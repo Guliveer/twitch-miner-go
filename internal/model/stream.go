@@ -199,7 +199,8 @@ func (s *Stream) ObserveDropCredit(dropID string, minutes int, now time.Time) ti
 }
 
 // DropCreditSnapshot returns the last observed progress value and the time it
-// last changed for a drop. The boolean is false until a baseline is recorded.
+// last changed for a drop. The final boolean reports whether a baseline exists;
+// the preceding boolean reports whether progress has advanced since that baseline.
 func (s *Stream) DropCreditSnapshot(dropID string) (int, time.Time, bool, bool) {
 	if s == nil || s.dropCredit == nil {
 		return 0, time.Time{}, false, false
