@@ -1180,3 +1180,64 @@ select.form-input,
     transition-duration: 0.01ms !important;
   }
 }
+
+
+/* ─── Configuration backup history ─── */
+
+.backup-list {
+  display: grid;
+  gap: 10px;
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+.backup-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.backup-meta {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.backup-meta small {
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+}
+
+.backup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.backup-diff {
+  max-height: 60vh;
+  overflow: auto;
+  padding: 12px;
+  border-radius: var(--radius);
+  background: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+  .backup-item {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .backup-actions .btn {
+    flex: 1;
+  }
+}
