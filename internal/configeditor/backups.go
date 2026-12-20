@@ -2,8 +2,6 @@ package configeditor
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 	"net/http"
 	"os"
 	"path/filepath"
