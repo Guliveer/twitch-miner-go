@@ -3,6 +3,8 @@ package config
 import (
 	"strconv"
 	"strings"
+
+	"github.com/Guliveer/twitch-miner-go/internal/model"
 )
 
 // Diagnostic describes a non-blocking configuration concern.
@@ -48,7 +50,12 @@ func Diagnose(cfg *AccountConfig) []Diagnostic {
 	}
 
 	hasBadgesPriority := false
+	validPriorities := make(map[string]struct{})
+	for _, priority := range model.AllPriorities() {
+		validPriorities[priority.String()] = struct{}{}
+	}
 	seenPriorities := make(map[string]struct{}, len(cfg.Priority))
+	duplicateWarned := false
 	for _, priority := range cfg.Priority {
 		normalized := strings.ToUpper(strings.TrimSpace(priority))
 		if normalized == "BADGES" {
@@ -57,9 +64,12 @@ func Diagnose(cfg *AccountConfig) []Diagnostic {
 		if normalized == "" {
 			continue
 		}
-		if _, exists := seenPriorities[normalized]; exists {
+		if _, exists := validPriorities[normalized]; !exists {
+			add("priority", "Unknown priority entry: "+normalized+".", "Choose one of the supported priorities.")
+		}
+		if _, exists := seenPriorities[normalized]; exists && !duplicateWarned {
 			add("priority", "The priority list contains duplicate entries: "+normalized+".", "Keep each priority only once.")
-			break
+			duplicateWarned = true
 		}
 		seenPriorities[normalized] = struct{}{}
 	}
