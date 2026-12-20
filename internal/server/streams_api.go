@@ -113,8 +113,9 @@ type dropProgressShort struct {
 	IsClaimable     bool   `json:"is_claimable"`
 	IsClaimed       bool      `json:"is_claimed"`
 	ProgressObserved bool     `json:"progress_observed"`
-	LastProgressAt           time.Time `json:"last_progress_at,omitempty"`
+	LastProgressAt           time.Time `json:"last_progress_observed_at,omitempty"`
 	LastObservedMinutes      int       `json:"last_observed_minutes"`
+	ProgressAdvanced         bool      `json:"progress_advanced"`
 }
 
 type streamerDetail struct {
@@ -283,7 +284,7 @@ func deriveWatchStatus(isOnline bool, stream *model.Stream, now time.Time) strin
 			if drop == nil || !drop.AwaitingWatchCredit(now) {
 				continue
 			}
-			_, lastProgressAt, ok := stream.DropCreditSnapshot(drop.ID)
+			_, lastProgressAt, advanced, ok := stream.DropCreditSnapshot(drop.ID)
 			if !ok {
 				continue
 			}
@@ -291,12 +292,15 @@ func deriveWatchStatus(isOnline bool, stream *model.Stream, now time.Time) strin
 			if now.Sub(lastProgressAt) > constants.DropCreditStallThreshold {
 				return "stalled"
 			}
+			if advanced {
+				return "healthy"
+			}
 		}
 	}
 	if !observedProgress {
 		return "unknown"
 	}
-	return "healthy"
+	return "monitoring"
 }
 
 // ---- handlers ----
@@ -399,7 +403,7 @@ func (s *AnalyticsServer) handleStreamers(w http.ResponseWriter, r *http.Request
 						if d == nil {
 							continue
 						}
-						progressMinutes, progressAt, progressObserved := streamer.Stream.DropCreditSnapshot(d.ID)
+						progressMinutes, progressAt, progressAdvanced, progressObserved := streamer.Stream.DropCreditSnapshot(d.ID)
 						reward := d.Benefit
 						if reward == "" {
 							reward = d.Name
@@ -415,6 +419,7 @@ func (s *AnalyticsServer) handleStreamers(w http.ResponseWriter, r *http.Request
 							ProgressObserved:    progressObserved,
 							LastProgressAt:      progressAt,
 							LastObservedMinutes: progressMinutes,
+							ProgressAdvanced:    progressAdvanced,
 						})
 					}
 				}
