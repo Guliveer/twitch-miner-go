@@ -64,7 +64,11 @@ func stalledDropCredit(streamer *model.Streamer, matched map[string]int, now tim
 		return nil, 0
 	}
 	if now.Before(streamer.Stream.StalledCooldownUntil) {
-		return nil, 0
+		cooldownStartedAt := streamer.Stream.StalledCooldownUntil.Add(-constants.StalledCooldownDuration)
+		if !streamer.Stream.DropCreditAdvancedSince(cooldownStartedAt) {
+			return nil, 0
+		}
+		streamer.Stream.StalledCooldownUntil = time.Time{}
 	}
 
 	for i := range streamer.Stream.Campaigns {
