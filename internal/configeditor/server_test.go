@@ -410,3 +410,22 @@ func TestCleanConfig(t *testing.T) {
 		t.Error("streamers should be kept")
 	}
 }
+
+
+func TestConfigDiagnosticsAreReturnedForAdvisorySettings(t *testing.T) {
+	cfg := map[string]any{
+		"streamers":         []any{map[string]any{"username": "foo"}},
+		"max_watch_streams": float64(5),
+		"badge_watcher":     map[string]any{"enabled": true, "streamer_limit": float64(1)},
+		"priority":          []any{"DROPS", "ORDER"},
+	}
+	diagnostics := configDiagnostics(cfg)
+	if len(diagnostics) < 2 {
+		t.Fatalf("expected max_watch_streams and badge priority warnings, got %+v", diagnostics)
+	}
+	for _, diagnostic := range diagnostics {
+		if diagnostic.Severity != "warning" || diagnostic.Message == "" {
+			t.Errorf("unexpected diagnostic: %+v", diagnostic)
+		}
+	}
+}
