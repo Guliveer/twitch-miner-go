@@ -97,11 +97,11 @@ type streamerSummary struct {
 	Game              string              `json:"game,omitempty"`
 	ViewersCount      int                 `json:"viewers_count"`
 	Title             string              `json:"title,omitempty"`
-	ActiveDrops             []dropProgressShort `json:"active_drops,omitempty"`
-	WatchStatus             string              `json:"watch_status"`
-	LastWatchAttemptAt      time.Time           `json:"last_watch_attempt_at,omitempty"`
-	LastWatchAcceptedAt     time.Time           `json:"last_watch_accepted_at,omitempty"`
-	StalledCooldownUntil    time.Time           `json:"stalled_cooldown_until,omitempty"`
+	ActiveDrops          []dropProgressShort `json:"active_drops,omitempty"`
+	WatchStatus          string              `json:"watch_status"`
+	LastWatchAttemptAt   time.Time           `json:"last_watch_attempt_at,omitempty"`
+	LastWatchAcceptedAt  time.Time           `json:"last_watch_accepted_at,omitempty"`
+	StalledCooldownUntil time.Time           `json:"stalled_cooldown_until,omitempty"`
 }
 
 type dropProgressShort struct {
@@ -111,11 +111,11 @@ type dropProgressShort struct {
 	WatchedMinutes  int    `json:"watched_minutes"`
 	RequiredMinutes int    `json:"required_minutes"`
 	IsClaimable     bool   `json:"is_claimable"`
-	IsClaimed       bool      `json:"is_claimed"`
-	ProgressObserved bool     `json:"progress_observed"`
-	LastProgressAt           time.Time `json:"last_progress_observed_at,omitempty"`
-	LastObservedMinutes      int       `json:"last_observed_minutes"`
-	ProgressAdvanced         bool      `json:"progress_advanced"`
+	IsClaimed          bool      `json:"is_claimed"`
+	ProgressObserved   bool      `json:"progress_observed"`
+	LastProgressAt     time.Time `json:"last_progress_observed_at,omitempty"`
+	LastObservedMinutes int      `json:"last_observed_minutes"`
+	ProgressAdvanced   bool      `json:"progress_advanced"`
 }
 
 type streamerDetail struct {
