@@ -23,7 +23,7 @@ import (
 )
 
 var validName = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
-var validBackupID = regexp.MustCompile(`^[0-9]{8}T[0-9]{6}\.[0-9]{9}Z$`)
+var validBackupID = regexp.MustCompile(`^\d{8}T\d{6}\.\d{9}Z$`)
 
 const backupRetention = 10
 
