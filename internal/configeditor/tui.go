@@ -270,7 +270,7 @@ func runEditAccount(configDir string, name string) error {
 
 	f := loadEditFields(cfg)
 
-	priorityOptions := []string{"STREAK", "DROPS", "ORDER", "SUBSCRIBED", "POINTS_ASCENDING", "POINTS_DESCENDING"}
+	priorityOptions := []string{"STREAK", "DROPS", "ORDER", "SUBSCRIBED", "POINTS_ASCENDING", "POINTS_DESCENDING", "ENDING_SOONEST", "LOW_AVAILABILITY_FIRST", "PREFERRED", "BADGES", "URGENT_REWARDS"}
 
 	form := huh.NewForm(
 		huh.NewGroup(
