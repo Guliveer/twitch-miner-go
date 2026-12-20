@@ -34,6 +34,9 @@ func (s *Server) createBackup(name string, data []byte) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		return err
+	}
 
 	createdAt := time.Now().UTC()
 	var id string
@@ -86,7 +89,7 @@ func (s *Server) listBackupFiles(name string) ([]os.DirEntry, error) {
 	}
 	filtered := make([]os.DirEntry, 0, len(entries))
 	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".yaml") {
+		if entry.IsDir() || entry.Type()&os.ModeSymlink != 0 || !strings.HasSuffix(entry.Name(), ".yaml") {
 			continue
 		}
 		id := strings.TrimSuffix(entry.Name(), ".yaml")
