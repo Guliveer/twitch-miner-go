@@ -108,6 +108,7 @@
     var status = streamer.watch_status || "unknown";
     var labels = {
       healthy: "Progress updating",
+      monitoring: "Monitoring first progress update",
       stalled: "Progress stalled",
       not_watching: "Not currently watched",
       awaiting_response: "No recent watch-event response",
@@ -170,7 +171,7 @@
             "m)</div>" +
             '<div class="drop-progress-meta">' +
             (d.progress_observed
-              ? "Last observed progress: " + d.last_observed_minutes + "m · changed " + formatTimestamp(d.last_progress_at)
+              ? "Last observed progress: " + d.last_observed_minutes + "m · observed " + formatTimestamp(d.last_progress_observed_at)
               : "Progress observation: unknown") +
             "</div>" +
             "</div>"
