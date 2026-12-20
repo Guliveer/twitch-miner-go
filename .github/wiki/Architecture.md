@@ -270,4 +270,6 @@ and the last observed inventory progress value/time. An initial baseline is
 shown as monitoring, not healthy. A successful Spade response is not
 presented as proof of watch credit: only observed Twitch inventory progress can
 confirm that credit advanced. The existing stall detector and cooldown behavior
-are implemented in `internal/twitch/drop_credit.go`.
+are implemented in `internal/twitch/drop_credit.go`. A later observed progress
+advance clears an active stalled cooldown so a recovered streamer can re-enter
+the watch rotation without waiting for the full cooldown period.
