@@ -24,6 +24,7 @@ import (
 var validName = regexp.MustCompile(`^[a-zA-Z0-9_-]+package configeditor
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -44,9 +45,10 @@ import (
 )
 
 )
-var validBackupID = regexp.MustCompile(`^\d{8}T\d{6}\.\d{9}Zpackage configeditor
+var validBackupID = regexp.MustCompile(`^\\d{8}T\\d{6}\\.\\d{9}Zpackage configeditor
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
