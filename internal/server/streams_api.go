@@ -649,10 +649,13 @@ func (s *AnalyticsServer) handleEventLogs(w http.ResponseWriter, r *http.Request
 	}
 	sort.Slice(entries, func(i, j int) bool {
 		if entries[i].LastAt.Equal(entries[j].LastAt) {
-			if entries[i].Account == entries[j].Account {
+			if entries[i].Account != entries[j].Account {
+				return entries[i].Account < entries[j].Account
+			}
+			if entries[i].Streamer != entries[j].Streamer {
 				return entries[i].Streamer < entries[j].Streamer
 			}
-			return entries[i].Account < entries[j].Account
+			return entries[i].Event < entries[j].Event
 		}
 		return entries[i].LastAt.After(entries[j].LastAt)
 	})
