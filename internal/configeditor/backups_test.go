@@ -53,8 +53,13 @@ func TestSaveRawCreatesPrivateBackupBeforeReplacement(t *testing.T) {
 	if after.Mode().Perm() != before.Mode().Perm() {
 		t.Fatalf("expected config permissions to be preserved: before=%o after=%o", before.Mode().Perm(), after.Mode().Perm())
 	}
-	if _, err := os.Stat(path + ".tmp"); !os.IsNotExist(err) {
-		t.Fatalf("unexpected fixed temp file after atomic save: %v", err)
+	configTemps, err := filepath.Glob(filepath.Join(dir, "alice-*.tmp"))
+	if err != nil || len(configTemps) != 0 {
+		t.Fatalf("unexpected config temp files after atomic save: %v (%v)", configTemps, err)
+	}
+	backupTemps, err := filepath.Glob(filepath.Join(srv.backupDir("alice"), ".backup-*.tmp"))
+	if err != nil || len(backupTemps) != 0 {
+		t.Fatalf("unexpected backup temp files after atomic save: %v (%v)", backupTemps, err)
 	}
 }
 
@@ -81,9 +86,10 @@ func TestBackupRetentionIsBounded(t *testing.T) {
 
 func TestRestoreBackupPreservesPreviousVersionAndCreatesRecoveryPoint(t *testing.T) {
 	srv, dir := newTestServer(t)
-	writeYAML(t, dir, "alice", "streamers:\n  - username: old-channel\n")
+	writeYAML(t, dir, "alice", "streamers:\n  - username: old-channel\nnotifications:\n  telegram:\n    token: old-secret\n")
 	if err := srv.saveRaw("alice", map[string]any{
 		"streamers": []any{map[string]any{"username": "new-channel"}},
+		"notifications": map[string]any{"telegram": map[string]any{"token": "new-secret"}},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -100,8 +106,8 @@ func TestRestoreBackupPreservesPreviousVersionAndCreatesRecoveryPoint(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(current), "old-channel") {
-		t.Fatalf("expected old config to be restored, got %s", current)
+	if !strings.Contains(string(current), "old-channel") || !strings.Contains(string(current), "old-secret") {
+		t.Fatalf("expected old config and secret to be restored, got %s", current)
 	}
 	backups, err = srv.listBackupFiles("alice")
 	if err != nil {
