@@ -253,8 +253,10 @@ The analytics `/api/streamers` response includes a per-streamer `watch_status`
 derived from the watch-event attempt/response timestamps and observed Twitch Drop
 inventory progress. Statuses are:
 
-- `healthy`: a recent Drop progress change has been observed while watch events
-  are being sent and accepted.
+- `healthy`: Drop progress has advanced recently while watch events are being
+  sent and accepted.
+- `monitoring`: an initial progress baseline exists, but no progress advance
+  has been observed yet.
 - `stalled`: an eligible Drop has not advanced beyond
   `DropCreditStallThreshold`, or the streamer is in the existing stalled cooldown.
 - `not_watching`: no recent minute-watched event attempt is available.
@@ -264,7 +266,8 @@ inventory progress. Statuses are:
 - `unknown`: required telemetry or eligible Drop progress is unavailable.
 
 The dashboard also shows the last event attempt, last successful Spade response,
-and last observed inventory progress change. A successful Spade response is not
+and the last observed inventory progress value/time. An initial baseline is
+shown as monitoring, not healthy. A successful Spade response is not
 presented as proof of watch credit: only observed Twitch inventory progress can
 confirm that credit advanced. The existing stall detector and cooldown behavior
 are implemented in `internal/twitch/drop_credit.go`.
