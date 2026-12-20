@@ -197,6 +197,19 @@ func (s *Stream) ObserveDropCredit(dropID string, minutes int, now time.Time) ti
 	return now.Sub(sample.at)
 }
 
+// DropCreditSnapshot returns the last observed progress value and the time it
+// last changed for a drop. The boolean is false until a baseline is recorded.
+func (s *Stream) DropCreditSnapshot(dropID string) (int, time.Time, bool) {
+	if s == nil || s.dropCredit == nil {
+		return 0, time.Time{}, false
+	}
+	sample, ok := s.dropCredit[dropID]
+	if !ok {
+		return 0, time.Time{}, false
+	}
+	return sample.minutes, sample.at, true
+}
+
 // UpdateMinuteWatched increments the minute-watched counter based on elapsed time.
 //
 // Only time actually spent watching is counted. The watch set rotates, so a
