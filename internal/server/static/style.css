@@ -866,7 +866,7 @@ footer a:hover {
   gap: 8px;
   padding: 14px 16px;
   border: 1px solid var(--dp-color-hairline);
-  border-radius: var(--dp-radius-card);
+  border-radius: var(--dp-radius-panel);
   background: var(--dp-color-surface);
 }
 
