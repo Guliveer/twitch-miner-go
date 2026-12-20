@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"runtime"
 	"time"
-
 )
 
 type runtimeMetrics struct {
@@ -14,9 +13,9 @@ type runtimeMetrics struct {
 	HeapInUseBytes uint64  `json:"heap_in_use_bytes"`
 	SysBytes       uint64  `json:"sys_bytes"`
 	NumGC          uint32  `json:"num_gc"`
-	ActiveAccounts int     `json:"active_accounts"`
-	TotalStreamers int     `json:"total_streamers"`
-	OnlineStreamers int    `json:"online_streamers"`
+	ActiveAccounts  int     `json:"active_accounts"`
+	TotalStreamers  int     `json:"total_streamers"`
+	OnlineStreamers int     `json:"online_streamers"`
 }
 
 func (s *AnalyticsServer) handleRuntime(w http.ResponseWriter, _ *http.Request) {
