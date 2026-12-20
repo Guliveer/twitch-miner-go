@@ -57,7 +57,7 @@
       {
         label: 'Restore', class: 'btn-primary', action: async () => {
           try {
-            const result = await restoreBackup(name, id);
+            await restoreBackup(name, id);
             showToast('Configuration restored!', 'success');
             await selectAccount(name);
           } catch (err) {
