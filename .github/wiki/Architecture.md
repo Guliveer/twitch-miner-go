@@ -245,3 +245,13 @@ Event fires in miner/
 **One config-editor package serves both entry points.** `internal/configeditor` is imported by the main binary to embed the editor on `127.0.0.1:8070`, and by the standalone `cmd/config-editor` binary. This keeps the editor UI and save/validation logic in a single place, so the embedded and standalone variants never drift apart.
 
 **The tray is a thin launcher, not a feature dependency.** `internal/tray` only opens URLs and triggers graceful shutdown through the root context. The miner core does not import `tray`, and the tray can be compiled out via `-no-tray` / `NO_TRAY` without affecting any mining logic.
+
+
+## Runtime insights API
+
+The authenticated dashboard exposes lightweight process diagnostics at
+`GET /api/runtime`: uptime, goroutine count, Go heap allocation/in-use values,
+Go runtime system memory, GC cycles, active account count, and tracked/online
+streamer counts. Metrics use Go's standard runtime package and do not add a
+monitoring dependency. CPU utilization and OS resident-set size are not reported:
+the current implementation does not collect those process-level measurements.
