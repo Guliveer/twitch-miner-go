@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/Guliveer/twitch-miner-go/internal/config"
 )
 
 func newTestServer(t *testing.T) (*Server, string) {
@@ -318,12 +320,12 @@ func TestValidateConfig(t *testing.T) {
 			wantErr: true,
 		},
 		{
-			name: "badge_watcher requires BADGES priority",
+			name: "badge_watcher missing BADGES priority is advisory",
 			cfg: map[string]any{
 				"badge_watcher": map[string]any{"enabled": true, "streamer_limit": float64(1)},
 				"priority":      []any{"DROPS", "ORDER"},
 			},
-			wantErr: true,
+			wantErr: false,
 		},
 		{
 			name: "badge_watcher with BADGES priority",
@@ -334,12 +336,12 @@ func TestValidateConfig(t *testing.T) {
 			wantErr: false,
 		},
 		{
-			name: "make_predictions without bet",
+			name: "make_predictions without bet is advisory",
 			cfg: map[string]any{
 				"streamers":         []any{map[string]any{"username": "foo"}},
 				"streamer_defaults": map[string]any{"make_predictions": true},
 			},
-			wantErr: true,
+			wantErr: false,
 		},
 		{
 			name: "make_predictions with bet is valid",
@@ -408,5 +410,51 @@ func TestCleanConfig(t *testing.T) {
 	streamers, _ := cleaned["streamers"].([]any)
 	if len(streamers) != 1 {
 		t.Error("streamers should be kept")
+	}
+}
+
+
+func TestConfigDiagnosticsAreReturnedForAdvisorySettings(t *testing.T) {
+	cfg := map[string]any{
+		"streamers":         []any{map[string]any{"username": "foo"}},
+		"max_watch_streams": float64(5),
+		"badge_watcher":     map[string]any{"enabled": true, "streamer_limit": float64(1)},
+		"priority":          []any{"DROPS", "ORDER"},
+	}
+	diagnostics := configDiagnostics(cfg)
+	if len(diagnostics) < 2 {
+		t.Fatalf("expected max_watch_streams and badge priority warnings, got %+v", diagnostics)
+	}
+	for _, diagnostic := range diagnostics {
+		if diagnostic.Severity != "warning" || diagnostic.Message == "" {
+			t.Errorf("unexpected diagnostic: %+v", diagnostic)
+		}
+	}
+}
+
+
+func TestCreateAccountReturnsAdvisoryWarnings(t *testing.T) {
+	srv, _ := newTestServer(t)
+	body := map[string]any{
+		"name": "warned",
+		"config": map[string]any{
+			"streamers":         []any{map[string]any{"username": "channel"}},
+			"max_watch_streams": float64(5),
+			"badge_watcher":     map[string]any{"enabled": true, "streamer_limit": float64(1)},
+			"priority":          []any{"DROPS", "ORDER"},
+		},
+	}
+	rr := apiRequest(t, srv, http.MethodPost, "/api/accounts", body)
+	if rr.Code != http.StatusCreated {
+		t.Fatalf("expected 201, got %d: %s", rr.Code, rr.Body.String())
+	}
+	var out struct {
+		Warnings []config.Diagnostic `json:"warnings"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decoding response: %v", err)
+	}
+	if len(out.Warnings) < 2 {
+		t.Fatalf("expected advisory warnings in create response, got %+v", out.Warnings)
 	}
 }

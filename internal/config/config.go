@@ -314,11 +314,6 @@ func Validate(cfg *AccountConfig) error {
 		}
 	}
 
-	// Detect contradictory settings: predictions enabled but no bet config.
-	if cfg.StreamerDefaults.MakePredictions != nil && *cfg.StreamerDefaults.MakePredictions && cfg.StreamerDefaults.Bet == nil {
-		return fmt.Errorf("account %s: make_predictions is enabled in streamer_defaults but no bet config is set", cfg.Username)
-	}
-
 	// Category watcher enabled but no categories configured.
 	if cfg.CategoryWatcher.Enabled && len(cfg.CategoryWatcher.Categories) == 0 {
 		return fmt.Errorf("account %s: category_watcher is enabled but no categories are configured", cfg.Username)
@@ -353,10 +348,5 @@ func validateBadgeWatcher(cfg *AccountConfig) error {
 	if cfg.BadgeWatcher.StreamerLimit < 1 || cfg.BadgeWatcher.StreamerLimit > 2 {
 		return fmt.Errorf("account %s: badge_watcher.streamer_limit must be between 1 and 2", cfg.Username)
 	}
-	for _, priority := range cfg.Priority {
-		if strings.EqualFold(priority, "BADGES") {
-			return nil
-		}
-	}
-	return fmt.Errorf("account %s: badge_watcher is enabled but BADGES is absent from priority", cfg.Username)
+	return nil
 }

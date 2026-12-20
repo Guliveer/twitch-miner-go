@@ -1089,7 +1089,7 @@
   function validateForm(config) {
     const errors = [];
     const maxWatch = config.max_watch_streams;
-    if (maxWatch !== undefined && maxWatch < 1) errors.push('Max watch streams must be at least 1');
+    if (maxWatch !== undefined && maxWatch < 0) errors.push('Max watch streams must be non-negative (0 = unlimited)');
 
     const hasStreamers = config.streamers && config.streamers.length > 0;
     const hasFollowers = config.followers && config.followers.enabled;
@@ -1111,10 +1111,6 @@
 
     if (config.team_watcher?.enabled && (!config.team_watcher.teams || config.team_watcher.teams.length === 0)) {
       errors.push('Team watcher is enabled but no teams added');
-    }
-
-    if (config.streamer_defaults?.make_predictions === true && !config.streamer_defaults?.bet) {
-      errors.push('Predictions enabled but no bet settings configured');
     }
 
     validateDurationField(config.category_watcher?.poll_interval, 'Category watcher poll_interval', errors);
@@ -1140,6 +1136,21 @@
   function getNumFloat(id) { const v = getVal(id); return v ? parseFloat(v) : null; }
   function markDirty() { isDirty = true; }
 
+  function showConfigWarnings(warnings) {
+    if (!Array.isArray(warnings) || warnings.length === 0) return;
+    const list = el('ul');
+    warnings.forEach((warning) => {
+      const message = typeof warning === 'string'
+        ? warning
+        : (warning.field ? warning.field + ': ' : '') + warning.message +
+          (warning.suggestion ? ' ' + warning.suggestion : '');
+      list.appendChild(el('li', {}, message));
+    });
+    showModal('Configuration Warnings', list, [
+      { label: 'OK', class: 'btn-primary' },
+    ]);
+  }
+
   // ─── Actions ───
 
   async function handleSave() {
@@ -1155,9 +1166,10 @@
       return;
     }
     try {
-      await saveConfig(currentAccount, config);
+      const result = await saveConfig(currentAccount, config);
       isDirty = false;
       showToast('Config saved!', 'success');
+      showConfigWarnings(result.warnings);
       accounts = await fetchAccounts();
       renderSidebar();
     } catch (err) {
@@ -1213,8 +1225,9 @@
               streamers: [{ username: 'placeholder' }],
               features: { enable_analytics: true },
             };
-            await createConfig(name, defaultConfig);
+            const result = await createConfig(name, defaultConfig);
             showToast('Account created!', 'success');
+            showConfigWarnings(result.warnings);
             accounts = await fetchAccounts();
             renderSidebar();
             await selectAccount(name);

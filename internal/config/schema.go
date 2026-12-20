@@ -15,13 +15,17 @@ var (
 // rules surfaces lightweight validation metadata for client-side warnings.
 // It is not a full validation rewrite — config.Validate() remains authoritative.
 var rules = []map[string]any{
-	{"field": "streamer_defaults.make_predictions", "condition": "requires", "target": "streamer_defaults.bet", "message": "make_predictions requires bet config"},
-	{"field": "badge_watcher", "condition": "requires_priority", "value": "BADGES", "message": "badge_watcher enabled requires BADGES in priority"},
-	{"field": "badge_watcher.streamer_limit", "condition": "range", "min": 1, "max": 2, "message": "streamer_limit must be 1-2"},
-	{"field": "max_watch_streams", "condition": "min", "value": 0, "message": "must be non-negative"},
-	{"field": "category_watcher.poll_interval", "condition": "duration", "message": "must be a Go duration string"},
-	{"field": "team_watcher.poll_interval", "condition": "duration", "message": "must be a Go duration string"},
-	{"field": "badge_watcher.poll_interval", "condition": "duration", "message": "must be a Go duration string"},
+	{"field": "streamer_defaults.make_predictions", "condition": "requires", "target": "streamer_defaults.bet", "severity": "warning", "message": "make_predictions requires bet config"},
+	{"field": "badge_watcher", "condition": "requires_priority", "value": "BADGES", "severity": "warning", "message": "badge_watcher enabled without BADGES priority may not receive a watch slot"},
+	{"field": "badge_watcher.streamer_limit", "condition": "range", "min": 1, "max": 2, "severity": "error", "message": "streamer_limit must be 1-2"},
+	{"field": "max_watch_streams", "condition": "min", "value": 0, "severity": "error", "message": "must be non-negative"},
+	{"field": "max_watch_streams", "condition": "max", "value": 2, "severity": "warning", "message": "values above 2 may not produce additional Twitch watch credit"},
+	{"field": "streak_watch_streams", "condition": "max", "value": 2, "severity": "warning", "message": "values above 2 may reduce watch-streak reliability"},
+	{"field": "streak_watch_streams", "condition": "less_than_or_equal", "target": "max_watch_streams", "severity": "warning", "message": "streak_watch_streams cannot exceed max_watch_streams"},
+	{"field": "priority", "condition": "unique", "severity": "warning", "message": "priority entries should not be duplicated"},
+	{"field": "category_watcher.poll_interval", "condition": "duration", "severity": "error", "message": "must be a Go duration string"},
+	{"field": "team_watcher.poll_interval", "condition": "duration", "severity": "error", "message": "must be a Go duration string"},
+	{"field": "badge_watcher.poll_interval", "condition": "duration", "severity": "error", "message": "must be a Go duration string"},
 }
 
 // BuildSchemaPayload returns the config schema served to clients: enum lists
