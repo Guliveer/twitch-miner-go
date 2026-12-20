@@ -144,7 +144,7 @@ func TestInvalidBackupRestoreDoesNotChangeCurrentConfig(t *testing.T) {
 
 func TestBackupDiffDoesNotExposeSecrets(t *testing.T) {
 	srv, dir := newTestServer(t)
-	writeYAML(t, dir, "alice", "streamers:\n  - username: old-channel\nnotifications:\n  telegram:\n    token: old-secret-token\n")
+	writeYAML(t, dir, "alice", "streamers:\n  - username: old-channel\nproxy: socks5://old-user:old-password@127.0.0.1:1080\nnotifications:\n  telegram:\n    token: old-secret-token\n")
 	if err := srv.saveRaw("alice", map[string]any{
 		"streamers": []any{map[string]any{"username": "new-channel"}},
 		"notifications": map[string]any{
@@ -169,7 +169,8 @@ func TestBackupDiffDoesNotExposeSecrets(t *testing.T) {
 		t.Fatal(err)
 	}
 	diff := strings.Join(out.Diff, "\n")
-	if strings.Contains(diff, "old-secret-token") || strings.Contains(diff, "new-secret-token") {
+	if strings.Contains(diff, "old-secret-token") || strings.Contains(diff, "new-secret-token") ||
+		strings.Contains(diff, "old-password") || strings.Contains(diff, "new-password") {
 		t.Fatalf("backup diff leaked a notification secret: %s", diff)
 	}
 	if !strings.Contains(diff, "old-channel") || !strings.Contains(diff, "new-channel") {
@@ -195,5 +196,30 @@ func TestSaveRawAbortsWhenBackupCannotBeCreated(t *testing.T) {
 	}
 	if !strings.Contains(string(current), "current-channel") {
 		t.Fatalf("failed backup attempt overwrote current config: %s", current)
+	}
+}
+
+
+func TestInvalidConfigBackupRestoreDoesNotChangeCurrentConfig(t *testing.T) {
+	srv, dir := newTestServer(t)
+	writeYAML(t, dir, "alice", "streamers:\n  - username: current-channel\n")
+	if err := srv.createBackup("alice", []byte("enabled: true\n")); err != nil {
+		t.Fatal(err)
+	}
+	backups, err := srv.listBackupFiles("alice")
+	if err != nil || len(backups) != 1 {
+		t.Fatalf("expected one backup, got %d, err=%v", len(backups), err)
+	}
+	id := strings.TrimSuffix(backups[0].Name(), ".yaml")
+	response := apiRequest(t, srv, http.MethodPost, "/api/accounts/alice/backups/"+id+"/restore", nil)
+	if response.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422, got %d: %s", response.Code, response.Body.String())
+	}
+	current, err := os.ReadFile(filepath.Join(dir, "alice.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(current), "current-channel") {
+		t.Fatalf("invalid config backup changed current config: %s", current)
 	}
 }
