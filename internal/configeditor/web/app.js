@@ -59,7 +59,6 @@
           try {
             const result = await restoreBackup(name, id);
             showToast('Configuration restored!', 'success');
-            showConfigWarnings(result.warnings);
             await selectAccount(name);
           } catch (err) {
             showToast('Restore failed: ' + err.message, 'error');
