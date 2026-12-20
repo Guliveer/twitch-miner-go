@@ -26,6 +26,82 @@
   async function createConfig(name, config) { return api('POST', '/accounts', { name, config }); }
   async function deleteConfig(name) { return api('DELETE', '/accounts/' + encodeURIComponent(name)); }
 
+  async function fetchBackups(name) {
+    return api('GET', '/accounts/' + encodeURIComponent(name) + '/backups');
+  }
+
+  async function fetchBackupDiff(name, id) {
+    return api('GET', '/accounts/' + encodeURIComponent(name) + '/backups/' + encodeURIComponent(id));
+  }
+
+  async function restoreBackup(name, id) {
+    return api('POST', '/accounts/' + encodeURIComponent(name) + '/backups/' + encodeURIComponent(id) + '/restore');
+  }
+
+  function showBackupDiff(name, id) {
+    fetchBackupDiff(name, id).then((result) => {
+      const pre = el('pre', { className: 'backup-diff' }, (result.diff || []).join('\n'));
+      showModal('Backup Diff · ' + id, pre, [
+        { label: 'Close', class: 'btn-primary' },
+      ]);
+    }).catch((err) => showToast('Could not load backup diff: ' + err.message, 'error'));
+  }
+
+  function confirmBackupRestore(name, id) {
+    const body = el('div', {}, [
+      el('p', {}, 'Restore the configuration saved in backup ' + id + '?'),
+      el('p', {}, 'The current configuration will be backed up before it is replaced.'),
+    ]);
+    showModal('Restore Configuration', body, [
+      { label: 'Cancel', class: 'btn-ghost' },
+      {
+        label: 'Restore', class: 'btn-primary', action: async () => {
+          try {
+            const result = await restoreBackup(name, id);
+            showToast('Configuration restored!', 'success');
+            showConfigWarnings(result.warnings);
+            await selectAccount(name);
+          } catch (err) {
+            showToast('Restore failed: ' + err.message, 'error');
+          }
+        },
+      },
+    ]);
+  }
+
+  async function handleBackupHistory() {
+    if (!currentAccount) return;
+    try {
+      const backups = await fetchBackups(currentAccount);
+      if (!backups.length) {
+        showModal('Backup History', 'No backups are available for this account yet.', [
+          { label: 'Close', class: 'btn-primary' },
+        ]);
+        return;
+      }
+      const list = el('div', { className: 'backup-list' });
+      backups.forEach((backup) => {
+        const created = new Date(backup.created_at).toLocaleString();
+        const item = el('div', { className: 'backup-item' }, [
+          el('div', { className: 'backup-meta' }, [
+            el('strong', {}, created),
+            el('small', {}, (backup.size_bytes / 1024).toFixed(1) + ' KB · ' + backup.id),
+          ]),
+          el('div', { className: 'backup-actions' }, [
+            el('button', { type: 'button', className: 'btn btn-ghost', onclick: () => showBackupDiff(currentAccount, backup.id) }, 'View diff'),
+            el('button', { type: 'button', className: 'btn btn-primary', onclick: () => confirmBackupRestore(currentAccount, backup.id) }, 'Restore'),
+          ]),
+        ]);
+        list.appendChild(item);
+      });
+      showModal('Backup History', list, [
+        { label: 'Close', class: 'btn-primary' },
+      ]);
+    } catch (err) {
+      showToast('Could not load backup history: ' + err.message, 'error');
+    }
+  }
+
   // ─── DOM Helpers ───
 
   function el(tag, attrs, children) {
@@ -1250,6 +1326,7 @@
 
   function setupEventListeners() {
     document.getElementById('save-btn').onclick = handleSave;
+    document.getElementById('backup-history-btn').onclick = handleBackupHistory;
     document.getElementById('delete-btn').onclick = handleDelete;
     document.getElementById('new-account-btn').onclick = handleNewAccount;
 
