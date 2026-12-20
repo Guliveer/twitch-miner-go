@@ -33,25 +33,29 @@ func (s *AnalyticsServer) handleConfigValidate(w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	warnings := config.Diagnose(&cfg)
 	if cfg.Username == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]any{
-			"valid":  false,
-			"errors": []string{"username is required"},
+			"valid":    false,
+			"errors":   []string{"username is required"},
+			"warnings": warnings,
 		})
 		return
 	}
 
 	if err := config.Validate(&cfg); err != nil {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
-			"valid":  false,
-			"errors": []string{err.Error()},
+			"valid":    false,
+			"errors":   []string{err.Error()},
+			"warnings": warnings,
 		})
 		return
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"valid":  true,
-		"errors": []string{},
+		"valid":    true,
+		"errors":   []string{},
+		"warnings": warnings,
 	})
 }
 
@@ -81,6 +85,8 @@ func (s *AnalyticsServer) handleConfigGenerate(w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	warnings := config.Diagnose(&cfg)
+
 	yamlData, err := yaml.Marshal(&cfg)
 	if err != nil {
 		writeInternalError(w, s.log, "POST /api/config/generate", err)
@@ -92,5 +98,6 @@ func (s *AnalyticsServer) handleConfigGenerate(w http.ResponseWriter, r *http.Re
 		"filename": cfg.Username + ".yaml",
 		"yaml":     string(yamlData),
 		"generated_at": time.Now().UTC().Format(time.RFC3339),
+		"warnings":     warnings,
 	})
 }
