@@ -212,21 +212,6 @@ func (s *Stream) DropCreditSnapshot(dropID string) (int, time.Time, bool, bool) 
 	return sample.minutes, sample.at, sample.advanced, true
 }
 
-// DropCreditAdvancedSince reports whether any tracked drop has advanced
-// after the supplied time. It is used to clear a stalled cooldown when Twitch
-// resumes crediting watch time.
-func (s *Stream) DropCreditAdvancedSince(since time.Time) bool {
-	if s == nil {
-		return false
-	}
-	for _, sample := range s.dropCredit {
-		if sample.advanced && sample.at.After(since) {
-			return true
-		}
-	}
-	return false
-}
-
 // UpdateMinuteWatched increments the minute-watched counter based on elapsed time.
 //
 // Only time actually spent watching is counted. The watch set rotates, so a
