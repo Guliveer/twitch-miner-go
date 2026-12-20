@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Guliveer/twitch-miner-go/internal/config"
@@ -43,6 +44,7 @@ var schema = config.BuildSchemaPayload()
 type Server struct {
 	configDir string
 	mux       *http.ServeMux
+	saveMu    sync.Mutex
 }
 
 // NewServer creates a new Server serving config files from configDir.
@@ -334,6 +336,9 @@ func (s *Server) loadRaw(name string) (map[string]any, error) {
 }
 
 func (s *Server) saveRaw(name string, cfg map[string]any) error {
+	s.saveMu.Lock()
+	defer s.saveMu.Unlock()
+
 	data, err := yaml.Marshal(cfg)
 	if err != nil {
 		return err
