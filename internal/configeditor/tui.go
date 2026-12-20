@@ -288,8 +288,8 @@ func runEditAccount(configDir string, name string) error {
 				Title("Max watch streams").
 				Validate(func(s string) error {
 					n, err := strconv.Atoi(s)
-					if err != nil || n < 1 {
-						return fmt.Errorf("must be a positive integer")
+					if err != nil || n < 0 {
+						return fmt.Errorf("must be a non-negative integer (0 = unlimited)")
 					}
 					return nil
 				}).
@@ -410,10 +410,14 @@ func runEditAccount(configDir string, name string) error {
 		return fmt.Errorf("config not saved due to validation errors")
 	}
 
-	if err := s.saveRaw(name, cleanConfig(cfg)); err != nil {
+	cleaned := cleanConfig(cfg)
+	if err := s.saveRaw(name, cleaned); err != nil {
 		return fmt.Errorf("failed to save: %w", err)
 	}
 	fmt.Printf("Account %q saved.\n", name)
+	for _, warning := range configDiagnostics(cleaned) {
+		fmt.Printf("Warning [%s]: %s %s\n", warning.Field, warning.Message, warning.Suggestion)
+	}
 	return nil
 }
 
