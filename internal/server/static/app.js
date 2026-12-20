@@ -198,7 +198,7 @@
       ["Goroutines", Number(metrics.goroutines || 0).toLocaleString()],
       ["Heap in use", formatBytes(metrics.heap_in_use_bytes)],
       ["Heap allocated", formatBytes(metrics.heap_alloc_bytes)],
-      ["Process memory", formatBytes(metrics.sys_bytes)],
+      ["Go runtime system memory", formatBytes(metrics.sys_bytes)],
       ["GC cycles", Number(metrics.num_gc || 0).toLocaleString()],
       ["Active accounts", Number(metrics.active_accounts || 0).toLocaleString()],
       ["Streamers", Number(metrics.online_streamers || 0).toLocaleString() + " online / " + Number(metrics.total_streamers || 0).toLocaleString() + " tracked"],
