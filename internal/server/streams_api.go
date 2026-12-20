@@ -114,7 +114,7 @@ type dropProgressShort struct {
 	IsClaimed       bool      `json:"is_claimed"`
 	ProgressObserved bool     `json:"progress_observed"`
 	LastProgressAt           time.Time `json:"last_progress_at,omitempty"`
-	LastObservedMinutes      int       `json:"last_observed_minutes,omitempty"`
+	LastObservedMinutes      int       `json:"last_observed_minutes"`
 }
 
 type streamerDetail struct {
