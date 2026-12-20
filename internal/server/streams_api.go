@@ -113,7 +113,8 @@ type dropProgressShort struct {
 	IsClaimable     bool   `json:"is_claimable"`
 	IsClaimed       bool      `json:"is_claimed"`
 	ProgressObserved bool     `json:"progress_observed"`
-	LastProgressAt   time.Time `json:"last_progress_at,omitempty"`
+	LastProgressAt           time.Time `json:"last_progress_at,omitempty"`
+	LastObservedMinutes      int       `json:"last_observed_minutes,omitempty"`
 }
 
 type streamerDetail struct {
@@ -411,13 +412,10 @@ func (s *AnalyticsServer) handleStreamers(w http.ResponseWriter, r *http.Request
 							RequiredMinutes: d.MinutesRequired,
 							IsClaimable:      d.IsClaimable,
 							IsClaimed:        d.IsClaimed,
-							ProgressObserved: progressObserved,
-							LastProgressAt:   progressAt,
+							ProgressObserved:    progressObserved,
+							LastProgressAt:      progressAt,
+							LastObservedMinutes: progressMinutes,
 						})
-						if progressObserved && progressMinutes != d.CurrentMinutesWatched {
-							// The snapshot is the last observed Twitch inventory value;
-							// do not substitute it for the latest unconfirmed poll value.
-						}
 					}
 				}
 				if len(drops) > 0 {
