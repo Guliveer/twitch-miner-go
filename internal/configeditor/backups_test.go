@@ -89,6 +89,7 @@ func TestRestoreBackupPreservesPreviousVersionAndCreatesRecoveryPoint(t *testing
 	writeYAML(t, dir, "alice", "streamers:\n  - username: old-channel\nnotifications:\n  telegram:\n    token: old-secret\n")
 	if err := srv.saveRaw("alice", map[string]any{
 		"streamers": []any{map[string]any{"username": "new-channel"}},
+		"proxy": "socks5://new-user:new-password@127.0.0.1:1080",
 		"notifications": map[string]any{"telegram": map[string]any{"token": "new-secret"}},
 	}); err != nil {
 		t.Fatal(err)
