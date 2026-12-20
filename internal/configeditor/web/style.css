@@ -1197,8 +1197,8 @@ select.form-input,
   justify-content: space-between;
   gap: 14px;
   padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border: 1px solid var(--dp-color-hairline);
+  border-radius: var(--dp-radius-panel);
 }
 
 .backup-meta {
@@ -1208,7 +1208,7 @@ select.form-input,
 }
 
 .backup-meta small {
-  color: var(--muted-foreground);
+  color: var(--dp-color-meta);
   overflow-wrap: anywhere;
 }
 
@@ -1222,9 +1222,9 @@ select.form-input,
   max-height: 60vh;
   overflow: auto;
   padding: 12px;
-  border-radius: var(--radius);
-  background: var(--muted);
-  font-family: var(--font-mono);
+  border-radius: var(--dp-radius-panel);
+  background: var(--dp-color-panel);
+  font-family: var(--dp-typography-mono);
   font-size: 12px;
   line-height: 1.6;
   white-space: pre-wrap;
