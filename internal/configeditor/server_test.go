@@ -318,12 +318,12 @@ func TestValidateConfig(t *testing.T) {
 			wantErr: true,
 		},
 		{
-			name: "badge_watcher requires BADGES priority",
+			name: "badge_watcher missing BADGES priority is advisory",
 			cfg: map[string]any{
 				"badge_watcher": map[string]any{"enabled": true, "streamer_limit": float64(1)},
 				"priority":      []any{"DROPS", "ORDER"},
 			},
-			wantErr: true,
+			wantErr: false,
 		},
 		{
 			name: "badge_watcher with BADGES priority",
@@ -334,12 +334,12 @@ func TestValidateConfig(t *testing.T) {
 			wantErr: false,
 		},
 		{
-			name: "make_predictions without bet",
+			name: "make_predictions without bet is advisory",
 			cfg: map[string]any{
 				"streamers":         []any{map[string]any{"username": "foo"}},
 				"streamer_defaults": map[string]any{"make_predictions": true},
 			},
-			wantErr: true,
+			wantErr: false,
 		},
 		{
 			name: "make_predictions with bet is valid",
