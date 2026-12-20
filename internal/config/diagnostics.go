@@ -1,6 +1,9 @@
 package config
 
-import "strings"
+import (
+	"strconv"
+	"strings"
+)
 
 // Diagnostic describes a non-blocking configuration concern.
 type Diagnostic struct {
