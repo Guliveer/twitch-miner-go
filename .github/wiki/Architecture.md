@@ -82,6 +82,7 @@ internal/
 │   └── team.go          Discover streams by Twitch team (poll loop)
 │
 ├── server/              Built-in HTTP analytics server
+│   ├── streams_api.go   Streamer, stats, and paginated event-log APIs; event logs support filtered CSV/JSON exports
 │   ├── analytics.go     Dashboard data, route registration, HTTP Basic Auth
 │   ├── handlers.go      HTTP handlers (health, streamers, stats, test-notification, etc.)
 │   └── accounts_api.go  REST API for account CRUD (DB mode only; returns 501 otherwise)
