@@ -226,7 +226,11 @@ func redactYAML(data []byte) ([]byte, error) {
 	if err := yaml.Unmarshal(data, &cfg); err != nil {
 		return nil, err
 	}
-	return yaml.Marshal(stripSecrets(cfg))
+	redacted := stripSecrets(cfg)
+	if proxy, ok := redacted["proxy"].(string); ok && proxy != "" {
+		redacted["proxy"] = "<redacted>"
+	}
+	return yaml.Marshal(redacted)
 }
 
 func unifiedLineDiff(current, backup string) []string {
