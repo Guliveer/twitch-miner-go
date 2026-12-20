@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/Guliveer/twitch-miner-go/internal/config"
 )
 
 func newTestServer(t *testing.T) (*Server, string) {
@@ -427,5 +429,32 @@ func TestConfigDiagnosticsAreReturnedForAdvisorySettings(t *testing.T) {
 		if diagnostic.Severity != "warning" || diagnostic.Message == "" {
 			t.Errorf("unexpected diagnostic: %+v", diagnostic)
 		}
+	}
+}
+
+
+func TestCreateAccountReturnsAdvisoryWarnings(t *testing.T) {
+	srv, _ := newTestServer(t)
+	body := map[string]any{
+		"name": "warned",
+		"config": map[string]any{
+			"streamers":         []any{map[string]any{"username": "channel"}},
+			"max_watch_streams": float64(5),
+			"badge_watcher":     map[string]any{"enabled": true, "streamer_limit": float64(1)},
+			"priority":          []any{"DROPS", "ORDER"},
+		},
+	}
+	rr := apiRequest(t, srv, http.MethodPost, "/api/accounts", body)
+	if rr.Code != http.StatusCreated {
+		t.Fatalf("expected 201, got %d: %s", rr.Code, rr.Body.String())
+	}
+	var out struct {
+		Warnings []config.Diagnostic `json:"warnings"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decoding response: %v", err)
+	}
+	if len(out.Warnings) < 2 {
+		t.Fatalf("expected advisory warnings in create response, got %+v", out.Warnings)
 	}
 }
