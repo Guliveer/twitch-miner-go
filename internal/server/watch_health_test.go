@@ -21,6 +21,7 @@ func watchHealthStream(now time.Time, progressAt time.Time) *model.Stream {
 	campaign := model.NewCampaign("campaign-1", "Campaign", "ACTIVE", nil, now.Add(-time.Hour), now.Add(time.Hour), nil)
 	campaign.Drops = []*model.Drop{drop}
 	stream.Campaigns = []model.Campaign{*campaign}
+	stream.ObserveDropCredit(drop.ID, 9, progressAt.Add(-time.Minute))
 	stream.ObserveDropCredit(drop.ID, 10, progressAt)
 	return stream
 }
@@ -37,6 +38,7 @@ func TestDeriveWatchStatus(t *testing.T) {
 		{name: "missing telemetry", online: true, stream: model.NewStream(), want: "unknown"},
 		{name: "not watching", online: true, stream: watchHealthStream(now.Add(-constants.DropCreditStallThreshold-time.Minute), now), want: "not_watching"},
 		{name: "awaiting response", online: true, stream: func() *model.Stream { s := watchHealthStream(now, now); s.LastMinuteCreditedAt = time.Time{}; return s }(), want: "awaiting_response"},
+		{name: "monitoring", online: true, stream: func() *model.Stream { s := model.NewStream(); s.LastMinuteAttemptedAt = now; s.LastMinuteCreditedAt = now; drop := model.NewDrop("drop-1", "Reward", nil, 60, now.Add(-time.Hour), now.Add(time.Hour)); met := true; drop.HasPreconditionsMet = &met; campaign := model.NewCampaign("campaign-1", "Campaign", "ACTIVE", nil, now.Add(-time.Hour), now.Add(time.Hour), nil); campaign.Drops = []*model.Drop{drop}; s.Campaigns = []model.Campaign{*campaign}; s.ObserveDropCredit("drop-1", 10, now); return s }(), want: "monitoring"},
 		{name: "healthy", online: true, stream: watchHealthStream(now, now.Add(-time.Minute)), want: "healthy"},
 		{name: "stalled", online: true, stream: watchHealthStream(now, now.Add(-constants.DropCreditStallThreshold-time.Minute)), want: "stalled"},
 	}
