@@ -245,3 +245,26 @@ Event fires in miner/
 **One config-editor package serves both entry points.** `internal/configeditor` is imported by the main binary to embed the editor on `127.0.0.1:8070`, and by the standalone `cmd/config-editor` binary. This keeps the editor UI and save/validation logic in a single place, so the embedded and standalone variants never drift apart.
 
 **The tray is a thin launcher, not a feature dependency.** `internal/tray` only opens URLs and triggers graceful shutdown through the root context. The miner core does not import `tray`, and the tray can be compiled out via `-no-tray` / `NO_TRAY` without affecting any mining logic.
+
+
+## Watch health diagnostics
+
+The analytics `/api/streamers` response includes a per-streamer `watch_status`
+derived from the watch-event attempt/response timestamps and observed Twitch Drop
+inventory progress. Statuses are:
+
+- `healthy`: a recent Drop progress change has been observed while watch events
+  are being sent and accepted.
+- `stalled`: an eligible Drop has not advanced beyond
+  `DropCreditStallThreshold`, or the streamer is in the existing stalled cooldown.
+- `not_watching`: no recent minute-watched event attempt is available.
+- `awaiting_response`: attempts are recent, but no recent successful Spade response
+  is available.
+- `offline`: Twitch currently reports the streamer offline.
+- `unknown`: required telemetry or eligible Drop progress is unavailable.
+
+The dashboard also shows the last event attempt, last successful Spade response,
+and last observed inventory progress change. A successful Spade response is not
+presented as proof of watch credit: only observed Twitch inventory progress can
+confirm that credit advanced. The existing stall detector and cooldown behavior
+are implemented in `internal/twitch/drop_credit.go`.
