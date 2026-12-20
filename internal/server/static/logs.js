@@ -3,6 +3,7 @@
 
   const REFRESH_INTERVAL = 30000;
   const FILTER_REFRESH_INTERVAL = 60000;
+  const PAGE_SIZE = 100;
 
   // Category display config
   const CATEGORY_CONFIG = {
@@ -70,10 +71,14 @@
     const channel = document.getElementById("filter-channel").value.trim();
     const category = document.getElementById("filter-category").value;
     const event = document.getElementById("filter-event").value;
+    const from = document.getElementById("filter-from").value;
+    const to = document.getElementById("filter-to").value;
     if (account) params.set("account", account);
     if (channel) params.set("channel", channel);
     if (category) params.set("category", category);
     if (event) params.set("event", event);
+    if (from) params.set("from", new Date(from).toISOString());
+    if (to) params.set("to", new Date(to).toISOString());
     return params.toString();
   }
 
@@ -103,6 +108,8 @@
     document.getElementById("filter-channel").value = "";
     document.getElementById("filter-category").value = "";
     document.getElementById("filter-event").value = "";
+    document.getElementById("filter-from").value = "";
+    document.getElementById("filter-to").value = "";
     refresh();
   }
 
@@ -180,6 +187,21 @@
 
   // ── Render events table ──────────────────────────────────────────────
   let lastEntries = [];
+  let totalEntries = 0;
+
+  function updateExportLinks() {
+    const params = new URLSearchParams(buildFilterParams());
+    params.set("format", "csv");
+    document.getElementById("export-csv").href = "/api/events?" + params.toString();
+    params.set("format", "json");
+    document.getElementById("export-json").href = "/api/events?" + params.toString();
+  }
+
+  function updatePagination() {
+    document.getElementById("events-count").textContent =
+      "Showing " + lastEntries.length.toLocaleString("en-US") + " of " + totalEntries.toLocaleString("en-US") + " events";
+    document.getElementById("load-more").classList.toggle("hidden", lastEntries.length >= totalEntries);
+  }
 
   function renderTable(entries) {
     const sorted = sortEntries(entries, currentSort.key, currentSort.dir);
@@ -200,14 +222,38 @@
   // ── Main refresh function ────────────────────────────────────────────
   async function refresh() {
     try {
-      const qs = buildFilterParams();
-      const url = "/api/events" + (qs ? "?" + qs : "");
-      const entries = await fetchJSON(url);
-      lastEntries = entries;
-      renderCategorySummary(entries);
-      renderTable(entries);
+      const params = new URLSearchParams(buildFilterParams());
+      params.set("limit", String(PAGE_SIZE));
+      params.set("offset", "0");
+      updateExportLinks();
+      const page = await fetchJSON("/api/events?" + params.toString());
+      lastEntries = page.data || [];
+      totalEntries = page.total || 0;
+      renderCategorySummary(lastEntries);
+      renderTable(lastEntries);
+      updatePagination();
     } catch (e) {
       console.error("Failed to refresh:", e);
+    }
+  }
+
+  async function loadMore() {
+    const button = document.getElementById("load-more");
+    button.disabled = true;
+    try {
+      const params = new URLSearchParams(buildFilterParams());
+      params.set("limit", String(PAGE_SIZE));
+      params.set("offset", String(lastEntries.length));
+      const page = await fetchJSON("/api/events?" + params.toString());
+      lastEntries = lastEntries.concat(page.data || []);
+      totalEntries = page.total || 0;
+      renderCategorySummary(lastEntries);
+      renderTable(lastEntries);
+      updatePagination();
+    } catch (e) {
+      console.error("Failed to load more events:", e);
+    } finally {
+      button.disabled = false;
     }
   }
 
@@ -217,8 +263,11 @@
     document.getElementById("filter-account").addEventListener("change", refresh);
     document.getElementById("filter-category").addEventListener("change", refresh);
     document.getElementById("filter-event").addEventListener("change", refresh);
+    document.getElementById("filter-from").addEventListener("change", refresh);
+    document.getElementById("filter-to").addEventListener("change", refresh);
     document.getElementById("filter-channel").addEventListener("input", debounce(refresh, 300));
     document.getElementById("clear-filters").addEventListener("click", clearFilters);
+    document.getElementById("load-more").addEventListener("click", loadMore);
 
     // Sort event listeners
     document.querySelectorAll("#events-table .th-sort").forEach(function (button) {
