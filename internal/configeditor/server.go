@@ -21,54 +21,8 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-var validName = regexp.MustCompile(`^[a-zA-Z0-9_-]+package configeditor
-
-import (
-	"bytes"
-	"context"
-	"encoding/json"
-	"fmt"
-	"io"
-	"io/fs"
-	"net"
-	"net/http"
-	"os"
-	"path/filepath"
-	"regexp"
-	"strings"
-	"time"
-
-	"github.com/Guliveer/twitch-miner-go/internal/config"
-	"github.com/Guliveer/twitch-miner-go/internal/constants"
-	"github.com/Guliveer/twitch-miner-go/internal/utils"
-	"gopkg.in/yaml.v3"
-)
-
-)
-var validBackupID = regexp.MustCompile(`^\\d{8}T\\d{6}\\.\\d{9}Zpackage configeditor
-
-import (
-	"bytes"
-	"context"
-	"encoding/json"
-	"fmt"
-	"io"
-	"io/fs"
-	"net"
-	"net/http"
-	"os"
-	"path/filepath"
-	"regexp"
-	"strings"
-	"time"
-
-	"github.com/Guliveer/twitch-miner-go/internal/config"
-	"github.com/Guliveer/twitch-miner-go/internal/constants"
-	"github.com/Guliveer/twitch-miner-go/internal/utils"
-	"gopkg.in/yaml.v3"
-)
-
-)
+var validName = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
+var validBackupID = regexp.MustCompile(`^[0-9]{8}T[0-9]{6}\.[0-9]{9}Z$`)
 
 const backupRetention = 10
 
