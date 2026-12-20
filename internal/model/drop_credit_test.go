@@ -102,3 +102,23 @@ func TestMarkMinuteWatchAttemptResetsCreditTrackerOnNewSegment(t *testing.T) {
 		t.Fatalf("a new watch segment should baseline again, got %s", idle)
 	}
 }
+
+
+func TestDropCreditSnapshot(t *testing.T) {
+	t.Parallel()
+
+	s := NewStream()
+	now := time.Now()
+	if _, _, ok := s.DropCreditSnapshot("d1"); ok {
+		t.Fatal("snapshot should be unavailable before the first observation")
+	}
+
+	s.ObserveDropCredit("d1", 42, now)
+	minutes, observedAt, ok := s.DropCreditSnapshot("d1")
+	if !ok {
+		t.Fatal("snapshot should be available after an observation")
+	}
+	if minutes != 42 || !observedAt.Equal(now) {
+		t.Fatalf("unexpected snapshot: minutes=%d observedAt=%s", minutes, observedAt)
+	}
+}
