@@ -223,3 +223,30 @@ func TestInvalidConfigBackupRestoreDoesNotChangeCurrentConfig(t *testing.T) {
 		t.Fatalf("invalid config backup changed current config: %s", current)
 	}
 }
+
+
+func TestBackupHistoryEndpointListsVersionsNewestFirst(t *testing.T) {
+	srv, dir := newTestServer(t)
+	writeYAML(t, dir, "alice", "streamers:\n  - username: initial\n")
+	for _, username := range []string{"second", "third"} {
+		if err := srv.saveRaw("alice", map[string]any{
+			"streamers": []any{map[string]any{"username": username}},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	response := apiRequest(t, srv, http.MethodGet, "/api/accounts/alice/backups", nil)
+	if response.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", response.Code, response.Body.String())
+	}
+	var backups []backupInfo
+	if err := json.Unmarshal(response.Body.Bytes(), &backups); err != nil {
+		t.Fatal(err)
+	}
+	if len(backups) != 2 {
+		t.Fatalf("expected two backups, got %d", len(backups))
+	}
+	if backups[0].CreatedAt.Before(backups[1].CreatedAt) {
+		t.Fatalf("expected newest backup first, got %+v", backups)
+	}
+}
