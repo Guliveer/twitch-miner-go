@@ -1,7 +1,9 @@
 package server
 
 import (
+	"encoding/csv"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"sort"
 	"strconv"
@@ -568,10 +570,26 @@ func (s *AnalyticsServer) handleFilters(w http.ResponseWriter, _ *http.Request) 
 }
 
 func (s *AnalyticsServer) handleEventLogs(w http.ResponseWriter, r *http.Request) {
-	accountFilter := strings.ToLower(r.URL.Query().Get("account"))
-	channelFilter := strings.ToLower(r.URL.Query().Get("channel"))
-	categoryFilter := strings.ToLower(r.URL.Query().Get("category"))
-	eventFilter := strings.ToUpper(r.URL.Query().Get("event"))
+	query := r.URL.Query()
+	accountFilter := strings.ToLower(query.Get("account"))
+	channelFilter := strings.ToLower(query.Get("channel"))
+	categoryFilter := strings.ToLower(query.Get("category"))
+	eventFilter := strings.ToUpper(query.Get("event"))
+
+	from, err := parseEventTime(query.Get("from"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "invalid from timestamp; use RFC3339"})
+		return
+	}
+	to, err := parseEventTime(query.Get("to"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "invalid to timestamp; use RFC3339"})
+		return
+	}
+	if from != nil && to != nil && from.After(*to) {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "from timestamp must not be after to timestamp"})
+		return
+	}
 
 	var allowedEvents map[string]bool
 	if categoryFilter != "" {
@@ -609,6 +627,12 @@ func (s *AnalyticsServer) handleEventLogs(w http.ResponseWriter, r *http.Request
 			if allowedEvents != nil && !allowedEvents[event] {
 				continue
 			}
+			if from != nil && hist.LastAt.Before(*from) {
+				continue
+			}
+			if to != nil && hist.LastAt.After(*to) {
+				continue
+			}
 			entries = append(entries, eventLogEntry{
 				Account:  st.AccountUsername,
 				Streamer: streamerName,
@@ -624,12 +648,67 @@ func (s *AnalyticsServer) handleEventLogs(w http.ResponseWriter, r *http.Request
 	if entries == nil {
 		entries = []eventLogEntry{}
 	}
+	sort.Slice(entries, func(i, j int) bool {
+		if entries[i].LastAt.Equal(entries[j].LastAt) {
+			if entries[i].Account == entries[j].Account {
+				return entries[i].Streamer < entries[j].Streamer
+			}
+			return entries[i].Account < entries[j].Account
+		}
+		return entries[i].LastAt.After(entries[j].LastAt)
+	})
+
+	switch query.Get("format") {
+	case "csv":
+		writeEventLogsCSV(w, entries)
+		return
+	case "json":
+		w.Header().Set("Content-Disposition", `attachment; filename="event-logs.json"`)
+	}
 
 	p := parsePagination(r)
 	if p.Limit > 0 || p.Offset > 0 {
 		writeJSON(w, http.StatusOK, applyPagination(entries, p))
-	} else {
-		writeJSON(w, http.StatusOK, entries)
+		return
+	}
+	writeJSON(w, http.StatusOK, entries)
+}
+
+func parseEventTime(value string) (*time.Time, error) {
+	if value == "" {
+		return nil, nil
+	}
+	parsed, err := time.Parse(time.RFC3339, value)
+	if err != nil {
+		return nil, err
+	}
+	return &parsed, nil
+}
+
+func writeEventLogsCSV(w http.ResponseWriter, entries []eventLogEntry) {
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="event-logs.csv"`)
+	writer := csv.NewWriter(w)
+	if err := writer.Write([]string{"account", "streamer", "event", "count", "amount", "last_at"}); err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if err := writer.Write([]string{
+			entry.Account,
+			entry.Streamer,
+			entry.Event,
+			strconv.Itoa(entry.Count),
+			strconv.Itoa(entry.Amount),
+			entry.LastAt.Format(time.RFC3339Nano),
+		}); err != nil {
+			return
+		}
+	}
+	writer.Flush()
+	if err := writer.Error(); err != nil {
+		// The response may already be partially written; there is no useful
+		// recovery response to send at this point.
+		return
 	}
 }
 
