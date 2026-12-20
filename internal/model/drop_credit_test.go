@@ -109,16 +109,30 @@ func TestDropCreditSnapshot(t *testing.T) {
 
 	s := NewStream()
 	now := time.Now()
-	if _, _, ok := s.DropCreditSnapshot("d1"); ok {
+	if _, _, _, ok := s.DropCreditSnapshot("d1"); ok {
 		t.Fatal("snapshot should be unavailable before the first observation")
 	}
 
 	s.ObserveDropCredit("d1", 42, now)
-	minutes, observedAt, ok := s.DropCreditSnapshot("d1")
+	minutes, observedAt, advanced, ok := s.DropCreditSnapshot("d1")
 	if !ok {
 		t.Fatal("snapshot should be available after an observation")
 	}
-	if minutes != 42 || !observedAt.Equal(now) {
+	if minutes != 42 || !observedAt.Equal(now) || advanced {
 		t.Fatalf("unexpected snapshot: minutes=%d observedAt=%s", minutes, observedAt)
+	}
+}
+
+func TestDropCreditSnapshotMarksProgressAfterBaseline(t *testing.T) {
+	t.Parallel()
+
+	s := NewStream()
+	now := time.Now()
+	s.ObserveDropCredit("d1", 10, now)
+	s.ObserveDropCredit("d1", 11, now.Add(time.Minute))
+
+	_, observedAt, advanced, ok := s.DropCreditSnapshot("d1")
+	if !ok || !advanced || !observedAt.Equal(now.Add(time.Minute)) {
+		t.Fatalf("expected advanced snapshot, got observedAt=%s advanced=%t exists=%t", observedAt, advanced, ok)
 	}
 }
