@@ -63,13 +63,11 @@ func stalledDropCredit(streamer *model.Streamer, matched map[string]int, now tim
 	if !beingWatched(streamer.Stream, now) {
 		return nil, 0
 	}
-	if now.Before(streamer.Stream.StalledCooldownUntil) {
-		cooldownStartedAt := streamer.Stream.StalledCooldownUntil.Add(-constants.StalledCooldownDuration)
-		if !streamer.Stream.DropCreditAdvancedSince(cooldownStartedAt) {
-			return nil, 0
-		}
-		streamer.Stream.StalledCooldownUntil = time.Time{}
-	}
+	cooldownActive := now.Before(streamer.Stream.StalledCooldownUntil)
+	cooldownStartedAt := streamer.Stream.StalledCooldownUntil.Add(-constants.StalledCooldownDuration)
+	progressResumed := false
+	var stalledDrop *model.Drop
+	var stalledFor time.Duration
 
 	for i := range streamer.Stream.Campaigns {
 		campaign := &streamer.Stream.Campaigns[i]
@@ -77,15 +75,28 @@ func stalledDropCredit(streamer *model.Streamer, matched map[string]int, now tim
 			continue
 		}
 		for _, drop := range campaign.Drops {
-			if !drop.AwaitingWatchCredit(now) {
+			if drop == nil || !drop.AwaitingWatchCredit(now) {
 				continue
 			}
-			if idle := streamer.Stream.ObserveDropCredit(drop.ID, drop.CurrentMinutesWatched, now); idle > constants.DropCreditStallThreshold {
-				return drop, idle
+			idle := streamer.Stream.ObserveDropCredit(drop.ID, drop.CurrentMinutesWatched, now)
+			_, progressAt, advanced, observed := streamer.Stream.DropCreditSnapshot(drop.ID)
+			if cooldownActive && observed && advanced && progressAt.After(cooldownStartedAt) {
+				progressResumed = true
+			}
+			if idle > constants.DropCreditStallThreshold && stalledDrop == nil {
+				stalledDrop = drop
+				stalledFor = idle
 			}
 		}
 	}
-	return nil, 0
+
+	if cooldownActive {
+		if !progressResumed {
+			return nil, 0
+		}
+		streamer.Stream.StalledCooldownUntil = time.Time{}
+	}
+	return stalledDrop, stalledFor
 }
 
 // beingWatched reports whether minute-watched events are flowing for the
