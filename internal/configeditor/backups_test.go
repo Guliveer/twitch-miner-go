@@ -251,3 +251,13 @@ func TestBackupHistoryEndpointListsVersionsNewestFirst(t *testing.T) {
 		t.Fatalf("expected newest backup first, got %+v", backups)
 	}
 }
+
+func TestUnifiedLineDiffBoundsLargeInputs(t *testing.T) {
+	current := strings.Repeat("current-line\\n", 1200)
+	backup := strings.Repeat("backup-line\\n", 1200)
+
+	diff := unifiedLineDiff(current, backup)
+	if len(diff) != 3 || diff[2] != "(diff omitted: configuration exceeds the in-memory diff limit)" {
+		t.Fatalf("expected a bounded diff response, got %d lines: %v", len(diff), diff)
+	}
+}
