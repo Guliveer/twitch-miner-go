@@ -18,7 +18,7 @@ on:
       - 'tools/**'
       - '.github/**'
   pull_request:
-    branches: [main]
+    branches: [main, feat/dashboard-and-config-improvements]
     # The version bump is derived from the PR title, so a title edit must
     # re-validate the VERSION file. An edit keeps the head commit unchanged,
     # so only the title-driven jobs run and the code checks are skipped below.
