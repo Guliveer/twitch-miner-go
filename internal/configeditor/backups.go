@@ -247,6 +247,11 @@ func redactYAML(data []byte) ([]byte, error) {
 	return yaml.Marshal(redacted)
 }
 
+const (
+	maxDiffLines = 4096
+	maxDiffCells = 1_000_000
+)
+
 func unifiedLineDiff(current, backup string) []string {
 	before := strings.Split(strings.TrimSuffix(current, "\n"), "\n")
 	after := strings.Split(strings.TrimSuffix(backup, "\n"), "\n")
@@ -255,6 +260,12 @@ func unifiedLineDiff(current, backup string) []string {
 	}
 	if backup == "" {
 		after = nil
+	}
+	// Bound the quadratic LCS allocation so large or malformed configuration
+	// files cannot exhaust memory or overflow allocation-size calculations.
+	if len(before) > maxDiffLines || len(after) > maxDiffLines ||
+		len(before) > maxDiffCells/(len(after)+1) {
+		return []string{"--- current", "+++ backup", "(diff omitted: configuration exceeds the in-memory diff limit)"}
 	}
 	lcs := make([][]int, len(before)+1)
 	for i := range lcs {
