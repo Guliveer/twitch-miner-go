@@ -253,8 +253,8 @@ func TestBackupHistoryEndpointListsVersionsNewestFirst(t *testing.T) {
 }
 
 func TestUnifiedLineDiffBoundsLargeInputs(t *testing.T) {
-	current := strings.Repeat("current-line\\n", 1200)
-	backup := strings.Repeat("backup-line\\n", 1200)
+	current := strings.Repeat("current-line\n", 1200)
+	backup := strings.Repeat("backup-line\n", 1200)
 
 	diff := unifiedLineDiff(current, backup)
 	if len(diff) != 3 || diff[2] != "(diff omitted: configuration exceeds the in-memory diff limit)" {
