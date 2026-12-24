@@ -177,6 +177,39 @@
       .join("");
   }
 
+  function formatBytes(bytes) {
+    if (!Number.isFinite(bytes) || bytes < 0) return "Unknown";
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
+    if (bytes < 1024 * 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+    return (bytes / (1024 * 1024 * 1024)).toFixed(2) + " GB";
+  }
+
+  function formatUptime(seconds) {
+    var total = Math.max(0, Math.floor(seconds || 0));
+    var days = Math.floor(total / 86400);
+    var hours = Math.floor((total % 86400) / 3600);
+    var minutes = Math.floor((total % 3600) / 60);
+    return (days ? days + "d " : "") + hours + "h " + minutes + "m";
+  }
+
+  function renderRuntime(metrics) {
+    var values = [
+      ["Uptime", formatUptime(metrics.uptime_seconds)],
+      ["Goroutines", Number(metrics.goroutines || 0).toLocaleString()],
+      ["Heap in use", formatBytes(metrics.heap_in_use_bytes)],
+      ["Heap allocated", formatBytes(metrics.heap_alloc_bytes)],
+      ["Go runtime system memory", formatBytes(metrics.sys_bytes)],
+      ["GC cycles", Number(metrics.num_gc || 0).toLocaleString()],
+      ["Active accounts", Number(metrics.active_accounts || 0).toLocaleString()],
+      ["Streamers", Number(metrics.online_streamers || 0).toLocaleString() + " online / " + Number(metrics.total_streamers || 0).toLocaleString() + " tracked"],
+    ];
+    document.getElementById("runtime-metrics").innerHTML = values
+      .map(function (item) {
+        return '<div class="runtime-card"><span class="runtime-label">' + escapeHTML(item[0]) + '</span><strong class="runtime-value">' + escapeHTML(item[1]) + "</strong></div>";
+      })
+      .join("");
+  }
+
   function renderStats(stats) {
     document.getElementById("total-streamers").textContent = stats.total_streamers;
     document.getElementById("online-streamers").textContent = stats.online_streamers;
@@ -211,9 +244,14 @@
     try {
       var filterQuery = buildFilterParams();
       var separator = filterQuery ? "?" + filterQuery : "";
-      var results = await Promise.all([fetchJSON("/api/streamers" + separator), fetchJSON("/api/stats" + separator)]);
+      var results = await Promise.all([
+        fetchJSON("/api/streamers" + separator),
+        fetchJSON("/api/stats" + separator),
+        fetchJSON("/api/runtime"),
+      ]);
       renderStreamers(results[0]);
       renderStats(results[1]);
+      renderRuntime(results[2]);
       setStatus("", "");
     } catch (err) {
       console.error("Dashboard refresh error:", err);

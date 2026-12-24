@@ -851,6 +851,40 @@ footer a:hover {
 }
 
 
+/* ─── Runtime insights ────────────────────────────────────────────────── */
+
+.runtime-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 10px;
+}
+
+.runtime-card {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--dp-color-hairline);
+  border-radius: var(--dp-radius-panel);
+  background: var(--dp-color-surface);
+}
+
+.runtime-label {
+  color: var(--dp-color-meta);
+  font-size: var(--dp-type-label);
+  letter-spacing: var(--dp-tracking-label);
+  text-transform: uppercase;
+}
+
+.runtime-value {
+  color: var(--dp-color-bright);
+  font-family: var(--dp-typography-mono);
+  font-size: var(--dp-type-heading);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
 /* ─── Event log pagination ────────────────────────────────────────────── */
 
 .pagination-controls {

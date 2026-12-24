@@ -64,6 +64,7 @@ type AnalyticsServer struct {
 	authStatusListFunc AuthStatusListFunc
 	minerCountFunc     MinerCountFunc
 	accountStore       store.Store
+	startedAt          time.Time
 }
 
 // The dashboard polls /api/auth-status once per account card every 5s, so a
@@ -89,10 +90,11 @@ func noCacheFiles(next http.Handler) http.Handler {
 
 func NewAnalyticsServer(addr string, log *logger.Logger, auth *DashboardAuth, apiKey string) *AnalyticsServer {
 	s := &AnalyticsServer{
-		addr:   addr,
-		log:    log,
-		auth:   auth,
-		apiKey: apiKey,
+		addr:      addr,
+		log:       log,
+		auth:      auth,
+		apiKey:    apiKey,
+		startedAt: time.Now(),
 	}
 
 	mux := http.NewServeMux()
@@ -102,6 +104,7 @@ func NewAnalyticsServer(addr string, log *logger.Logger, auth *DashboardAuth, ap
 	mux.HandleFunc("GET /api/streamers", s.handleStreamers)
 	mux.HandleFunc("GET /api/streamer/{name}", s.handleStreamer)
 	mux.HandleFunc("GET /api/stats", s.handleStats)
+	mux.HandleFunc("GET /api/runtime", s.handleRuntime)
 	mux.HandleFunc("GET /api/filters", s.handleFilters)
 	mux.HandleFunc("GET /api/events", s.handleEventLogs)
 	mux.HandleFunc("GET /api/event-filters", s.handleEventFilters)
