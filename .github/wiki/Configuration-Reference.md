@@ -231,8 +231,9 @@ feature is opt-in and uses community-maintained Drops and badge catalogs; both
 catalogs are cached for one hour. Inventory and earned-badge checks still run
 on every poll.
 
-`BADGES` must be present in `priority` when this watcher is enabled, otherwise
-the discovered channel is not guaranteed a watch slot.
+`BADGES` should be present in `priority` when this watcher is enabled. If it is
+missing, configuration validation emits a warning because discovered channels
+are not guaranteed a watch slot; the configuration remains valid.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
@@ -291,6 +292,28 @@ Lifecycle events (`MINER_STARTED`, `MINER_STOPPED`, `MINER_CRASHED`) always bypa
 ### Provider keys
 
 `telegram`, `discord`, `webhook`, `matrix`, `pushover`, `gotify` — see [Notifications](Notifications) for their fields.
+
+
+## Validation diagnostics
+
+Configuration validation separates blocking errors from advisory warnings.
+Errors prevent a configuration from being saved or started. Warnings describe
+settings that are valid but may be ineffective or surprising; they do not block
+saving or startup.
+
+Warnings currently cover:
+
+- `max_watch_streams` or `streak_watch_streams` above two, because Twitch may
+  not credit additional concurrent watch events.
+- `streak_watch_streams` exceeding a positive `max_watch_streams`.
+- `badge_watcher` enabled without `BADGES` in `priority`, or an inactive
+  `BADGES` priority while the watcher is disabled.
+- Predictions enabled without corresponding bet settings.
+- Unknown or duplicate priority entries.
+
+The dashboard config validation API returns these as structured diagnostics
+with a field, severity, message, and suggested action. The config editor shows
+the same warnings after saving, and the terminal editor prints them after a save.
 
 ---
 

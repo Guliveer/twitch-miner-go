@@ -193,10 +193,7 @@ func withRateLimit(limiter *rateLimiter, next http.Handler) http.Handler {
 			return
 		}
 
-		key := r.RemoteAddr
-		if fwd := r.Header.Get("X-Forwarded-For"); fwd != "" {
-			key = strings.Split(fwd, ",")[0]
-		}
+		key := clientIP(r, trustedProxyPrefixes())
 
 		if !limiter.allow(strings.TrimSpace(key)) {
 			w.Header().Set("Retry-After", "1")

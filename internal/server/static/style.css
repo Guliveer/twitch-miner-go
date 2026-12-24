@@ -884,3 +884,37 @@ footer a:hover {
   font-weight: 500;
   overflow-wrap: anywhere;
 }
+
+/* ─── Event log pagination ────────────────────────────────────────────── */
+
+.pagination-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 0;
+  color: var(--dp-color-meta);
+  font-size: var(--dp-type-small);
+}
+
+#filter-bar input[type='datetime-local'] {
+  min-width: 190px;
+}
+
+@media (max-width: 900px) {
+  .filter-group input[type='datetime-local'] {
+    min-width: 140px;
+  }
+}
+
+@media (max-width: 560px) {
+  .filter-group input[type='datetime-local'] {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .pagination-controls {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}
