@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -43,15 +44,17 @@ func TestSaveRawCreatesPrivateBackupBeforeReplacement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if backupInfo.Mode().Perm() != 0o600 {
-		t.Fatalf("expected private backup permissions 0600, got %o", backupInfo.Mode().Perm())
-	}
 	after, err := os.Stat(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if after.Mode().Perm() != before.Mode().Perm() {
-		t.Fatalf("expected config permissions to be preserved: before=%o after=%o", before.Mode().Perm(), after.Mode().Perm())
+	if runtime.GOOS != "windows" {
+		if backupInfo.Mode().Perm() != 0o600 {
+			t.Fatalf("expected private backup permissions 0600, got %o", backupInfo.Mode().Perm())
+		}
+		if after.Mode().Perm() != before.Mode().Perm() {
+			t.Fatalf("expected config permissions to be preserved: before=%o after=%o", before.Mode().Perm(), after.Mode().Perm())
+		}
 	}
 	configTemps, err := filepath.Glob(filepath.Join(dir, "alice-*.tmp"))
 	if err != nil || len(configTemps) != 0 {
@@ -88,8 +91,8 @@ func TestRestoreBackupPreservesPreviousVersionAndCreatesRecoveryPoint(t *testing
 	srv, dir := newTestServer(t)
 	writeYAML(t, dir, "alice", "streamers:\n  - username: old-channel\nnotifications:\n  telegram:\n    token: old-secret\n")
 	if err := srv.saveRaw("alice", map[string]any{
-		"streamers": []any{map[string]any{"username": "new-channel"}},
-		"proxy": "socks5://new-user:new-password@127.0.0.1:1080",
+		"streamers":     []any{map[string]any{"username": "new-channel"}},
+		"proxy":         "socks5://new-user:new-password@127.0.0.1:1080",
 		"notifications": map[string]any{"telegram": map[string]any{"token": "new-secret"}},
 	}); err != nil {
 		t.Fatal(err)
@@ -200,7 +203,6 @@ func TestSaveRawAbortsWhenBackupCannotBeCreated(t *testing.T) {
 	}
 }
 
-
 func TestInvalidConfigBackupRestoreDoesNotChangeCurrentConfig(t *testing.T) {
 	srv, dir := newTestServer(t)
 	writeYAML(t, dir, "alice", "streamers:\n  - username: current-channel\n")
@@ -224,7 +226,6 @@ func TestInvalidConfigBackupRestoreDoesNotChangeCurrentConfig(t *testing.T) {
 		t.Fatalf("invalid config backup changed current config: %s", current)
 	}
 }
-
 
 func TestBackupHistoryEndpointListsVersionsNewestFirst(t *testing.T) {
 	srv, dir := newTestServer(t)
