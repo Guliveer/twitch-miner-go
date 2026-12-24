@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Guliveer/twitch-miner-go/internal/constants"
 	"github.com/Guliveer/twitch-miner-go/internal/logger"
 	"github.com/Guliveer/twitch-miner-go/internal/model"
 )
@@ -97,7 +98,11 @@ type streamerSummary struct {
 	Game              string              `json:"game,omitempty"`
 	ViewersCount      int                 `json:"viewers_count"`
 	Title             string              `json:"title,omitempty"`
-	ActiveDrops       []dropProgressShort `json:"active_drops,omitempty"`
+	ActiveDrops          []dropProgressShort `json:"active_drops,omitempty"`
+	WatchStatus          string              `json:"watch_status"`
+	LastWatchAttemptAt   time.Time           `json:"last_watch_attempt_at,omitempty"`
+	LastWatchAcceptedAt  time.Time           `json:"last_watch_accepted_at,omitempty"`
+	StalledCooldownUntil time.Time           `json:"stalled_cooldown_until,omitempty"`
 }
 
 type dropProgressShort struct {
@@ -107,7 +112,11 @@ type dropProgressShort struct {
 	WatchedMinutes  int    `json:"watched_minutes"`
 	RequiredMinutes int    `json:"required_minutes"`
 	IsClaimable     bool   `json:"is_claimable"`
-	IsClaimed       bool   `json:"is_claimed"`
+	IsClaimed          bool      `json:"is_claimed"`
+	ProgressObserved   bool      `json:"progress_observed"`
+	LastProgressAt     time.Time `json:"last_progress_observed_at,omitempty"`
+	LastObservedMinutes int      `json:"last_observed_minutes"`
+	ProgressAdvanced   bool      `json:"progress_advanced"`
 }
 
 type streamerDetail struct {
@@ -252,6 +261,49 @@ func filterStreamers(streamers []*model.Streamer, r *http.Request) []*model.Stre
 	return filtered
 }
 
+
+func deriveWatchStatus(isOnline bool, stream *model.Stream, now time.Time) string {
+	if !isOnline {
+		return "offline"
+	}
+	if stream == nil || stream.LastMinuteAttemptedAt.IsZero() {
+		return "unknown"
+	}
+	if now.Sub(stream.LastMinuteAttemptedAt) > constants.DropCreditStallThreshold {
+		return "not_watching"
+	}
+	if !stream.StalledCooldownUntil.IsZero() && now.Before(stream.StalledCooldownUntil) {
+		return "stalled"
+	}
+	if stream.LastMinuteCreditedAt.IsZero() || now.Sub(stream.LastMinuteCreditedAt) > constants.DropCreditStallThreshold {
+		return "awaiting_response"
+	}
+
+	observedProgress := false
+	for _, campaign := range stream.Campaigns {
+		for _, drop := range campaign.Drops {
+			if drop == nil || !drop.AwaitingWatchCredit(now) {
+				continue
+			}
+			_, lastProgressAt, advanced, ok := stream.DropCreditSnapshot(drop.ID)
+			if !ok {
+				continue
+			}
+			observedProgress = true
+			if now.Sub(lastProgressAt) > constants.DropCreditStallThreshold {
+				return "stalled"
+			}
+			if advanced {
+				return "healthy"
+			}
+		}
+	}
+	if !observedProgress {
+		return "unknown"
+	}
+	return "monitoring"
+}
+
 // ---- handlers ----
 
 func (s *AnalyticsServer) handleDebug(w http.ResponseWriter, _ *http.Request) {
@@ -319,6 +371,7 @@ func (s *AnalyticsServer) handleStreamers(w http.ResponseWriter, r *http.Request
 	for _, streamer := range streamers {
 		streamer.Mu.RLock()
 		summary := streamerSummary{
+			WatchStatus:       deriveWatchStatus(streamer.IsOnline, streamer.Stream, time.Now()),
 			Account:           streamer.AccountUsername,
 			Username:          streamer.Username,
 			DisplayName:       streamer.DisplayName,
@@ -334,6 +387,9 @@ func (s *AnalyticsServer) handleStreamers(w http.ResponseWriter, r *http.Request
 			summary.Game = streamer.Stream.Game.DisplayName
 		}
 		if streamer.Stream != nil {
+			summary.LastWatchAttemptAt = streamer.Stream.LastMinuteAttemptedAt
+			summary.LastWatchAcceptedAt = streamer.Stream.LastMinuteCreditedAt
+			summary.StalledCooldownUntil = streamer.Stream.StalledCooldownUntil
 			summary.ViewersCount = streamer.Stream.ViewersCount
 			summary.Title = streamer.Stream.Title
 
@@ -348,6 +404,7 @@ func (s *AnalyticsServer) handleStreamers(w http.ResponseWriter, r *http.Request
 						if d == nil {
 							continue
 						}
+						progressMinutes, progressAt, progressAdvanced, progressObserved := streamer.Stream.DropCreditSnapshot(d.ID)
 						reward := d.Benefit
 						if reward == "" {
 							reward = d.Name
@@ -358,8 +415,12 @@ func (s *AnalyticsServer) handleStreamers(w http.ResponseWriter, r *http.Request
 							ProgressPercent: d.PercentageProgress,
 							WatchedMinutes:  d.CurrentMinutesWatched,
 							RequiredMinutes: d.MinutesRequired,
-							IsClaimable:     d.IsClaimable,
-							IsClaimed:       d.IsClaimed,
+							IsClaimable:      d.IsClaimable,
+							IsClaimed:        d.IsClaimed,
+							ProgressObserved:    progressObserved,
+							LastProgressAt:      progressAt,
+							LastObservedMinutes: progressMinutes,
+							ProgressAdvanced:    progressAdvanced,
 						})
 					}
 				}

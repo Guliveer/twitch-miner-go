@@ -97,6 +97,35 @@
     refresh();
   }
 
+  function formatTimestamp(iso) {
+    if (!iso) return "Unknown";
+    var date = new Date(iso);
+    if (Number.isNaN(date.getTime()) || date.getUTCFullYear() <= 1) return "Unknown";
+    return date.toLocaleString();
+  }
+
+  function renderWatchHealth(streamer) {
+    var status = streamer.watch_status || "unknown";
+    var labels = {
+      healthy: "Progress updating",
+      monitoring: "Monitoring first progress update",
+      stalled: "Progress stalled",
+      not_watching: "Not currently watched",
+      awaiting_response: "No recent watch-event response",
+      offline: "Offline",
+      unknown: "Unknown",
+    };
+    var label = labels[status] || labels.unknown;
+    return (
+      '<div class="watch-health">' +
+      '<div class="watch-health-header"><span>Watch health</span><span class="badge health-' + escapeHTML(status) + '">' + escapeHTML(label) + "</span></div>" +
+      '<div class="watch-health-meta">Last event attempt: ' + escapeHTML(formatTimestamp(streamer.last_watch_attempt_at)) + "</div>" +
+      '<div class="watch-health-meta">Last Spade response: ' + escapeHTML(formatTimestamp(streamer.last_watch_accepted_at)) + "</div>" +
+      (streamer.stalled_cooldown_until ? '<div class="watch-health-meta">Cooldown until: ' + escapeHTML(formatTimestamp(streamer.stalled_cooldown_until)) + "</div>" : "") +
+      "</div>"
+    );
+  }
+
   // ── Drops rendering ────────────────────────────────────────────────────
   function renderDrops(drops) {
     if (!drops || drops.length === 0) return "";
@@ -140,6 +169,11 @@
             "/" +
             d.required_minutes +
             "m)</div>" +
+            '<div class="drop-progress-meta">' +
+            (d.progress_observed
+              ? "Last observed progress: " + d.last_observed_minutes + "m · observed " + formatTimestamp(d.last_progress_observed_at)
+              : "Progress observation: unknown") +
+            "</div>" +
             "</div>"
           );
         })
@@ -172,7 +206,7 @@
         var viewersText = s.is_online ? s.viewers_count + " viewers" : "";
         var details = [gameText, viewersText].filter(Boolean).join(" · ");
 
-        return '<div class="streamer-card ' + statusClass + '">' + '  <div class="name"><a href="' + escapeHTML(s.streamer_url) + '" target="_blank">' + escapeHTML(s.display_name || s.username) + "</a>" + accountBadge + "</div>" + '  <div class="status">' + '    <span class="badge ' + statusClass + '">' + statusText + "</span>" + categoryBadge + "  </div>" + '  <div class="details">' + '    <span class="points">' + formatPoints(s.channel_points) + " pts</span>" + (details ? " · " + details : "") + (s.title ? "<br><em>" + escapeHTML(s.title) + "</em>" : "") + "  </div>" + renderDrops(s.active_drops) + "</div>";
+        return '<div class="streamer-card ' + statusClass + '">' + '  <div class="name"><a href="' + escapeHTML(s.streamer_url) + '" target="_blank">' + escapeHTML(s.display_name || s.username) + "</a>" + accountBadge + "</div>" + '  <div class="status">' + '    <span class="badge ' + statusClass + '">' + statusText + "</span>" + categoryBadge + "  </div>" + '  <div class="details">' + '    <span class="points">' + formatPoints(s.channel_points) + " pts</span>" + (details ? " · " + details : "") + (s.title ? "<br><em>" + escapeHTML(s.title) + "</em>" : "") + "  </div>" + renderWatchHealth(s) + renderDrops(s.active_drops) + "</div>";
       })
       .join("");
   }

@@ -174,3 +174,49 @@ func TestUnwatchedStreamerIsNotCooledDown(t *testing.T) {
 		t.Fatal("a channel that is not being watched must not be cooled down")
 	}
 }
+
+
+func TestDropProgressResumptionClearsStalledCooldown(t *testing.T) {
+	t.Parallel()
+
+	client := newDropCreditClient(t)
+	streamer := dropCreditStreamer("resumed", "campaign", "drop", 10)
+	base := time.Now()
+	watching(streamer, base)
+	client.detectStalledDropCredit([]*model.Streamer{streamer}, base)
+
+	stalledAt := base.Add(20 * time.Minute)
+	watching(streamer, stalledAt)
+	client.detectStalledDropCredit([]*model.Streamer{streamer}, stalledAt)
+	if streamer.Stream.StalledCooldownUntil.IsZero() {
+		t.Fatal("expected stalled progress to start a cooldown")
+	}
+
+	resumedAt := stalledAt.Add(5 * time.Minute)
+	watching(streamer, resumedAt)
+	streamer.Stream.Campaigns[0].Drops[0].CurrentMinutesWatched++
+	client.detectStalledDropCredit([]*model.Streamer{streamer}, resumedAt)
+	if !streamer.Stream.StalledCooldownUntil.IsZero() {
+		t.Fatal("Drop progress resumption should clear the stalled cooldown")
+	}
+}
+
+
+func TestDropWithoutAvailableProgressIsNotMarkedStalled(t *testing.T) {
+	t.Parallel()
+
+	client := newDropCreditClient(t)
+	streamer := dropCreditStreamer("unknown-progress", "campaign", "drop", 10)
+	streamer.Stream.Campaigns[0].Drops[0].HasPreconditionsMet = nil
+	base := time.Now()
+	watching(streamer, base)
+	client.detectStalledDropCredit([]*model.Streamer{streamer}, base)
+
+	later := base.Add(25 * time.Minute)
+	watching(streamer, later)
+	client.detectStalledDropCredit([]*model.Streamer{streamer}, later)
+
+	if !streamer.Stream.StalledCooldownUntil.IsZero() {
+		t.Fatal("a drop without usable progress telemetry must not be marked stalled")
+	}
+}

@@ -40,8 +40,9 @@ type Stream struct {
 // dropCreditSample records the last seen progress of a drop so that stall
 // detection can tell a frozen watch credit from a drop that is complete.
 type dropCreditSample struct {
-	minutes int
-	at      time.Time
+	minutes   int
+	at        time.Time
+	advanced  bool
 }
 
 // GameInfo holds game/category metadata from the Twitch API.
@@ -191,10 +192,24 @@ func (s *Stream) ObserveDropCredit(dropID string, minutes int, now time.Time) ti
 	}
 	sample, seen := s.dropCredit[dropID]
 	if !seen || sample.minutes != minutes {
-		s.dropCredit[dropID] = dropCreditSample{minutes: minutes, at: now}
+		s.dropCredit[dropID] = dropCreditSample{minutes: minutes, at: now, advanced: seen || sample.advanced}
 		return 0
 	}
 	return now.Sub(sample.at)
+}
+
+// DropCreditSnapshot returns the last observed progress value and the time it
+// last changed for a drop. The final boolean reports whether a baseline exists;
+// the preceding boolean reports whether progress has advanced since that baseline.
+func (s *Stream) DropCreditSnapshot(dropID string) (int, time.Time, bool, bool) {
+	if s == nil || s.dropCredit == nil {
+		return 0, time.Time{}, false, false
+	}
+	sample, ok := s.dropCredit[dropID]
+	if !ok {
+		return 0, time.Time{}, false, false
+	}
+	return sample.minutes, sample.at, sample.advanced, true
 }
 
 // UpdateMinuteWatched increments the minute-watched counter based on elapsed time.

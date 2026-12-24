@@ -851,6 +851,54 @@ footer a:hover {
 }
 
 
+/* ─── Watch health diagnostics ────────────────────────────────────────── */
+
+.watch-health {
+  display: grid;
+  gap: 5px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--dp-color-hairline);
+}
+
+.watch-health-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--dp-color-meta);
+  font-size: var(--dp-type-label);
+  letter-spacing: var(--dp-tracking-label);
+  text-transform: uppercase;
+}
+
+.watch-health-meta,
+.drop-progress-meta {
+  color: var(--dp-color-meta);
+  font-family: var(--dp-typography-mono);
+  font-size: var(--dp-type-label);
+  line-height: 1.5;
+}
+
+.health-healthy {
+  color: var(--dp-color-bright);
+}
+
+.health-stalled {
+  color: var(--dp-color-danger);
+}
+
+.health-awaiting_response,
+.health-not_watching,
+.health-unknown,
+.health-offline {
+  color: var(--dp-color-meta);
+}
+
+.drop-progress-meta {
+  margin-top: 4px;
+}
+
 /* ─── Runtime insights ────────────────────────────────────────────────── */
 
 .runtime-metrics {
