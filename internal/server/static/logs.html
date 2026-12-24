@@ -53,7 +53,17 @@
                     <option value="">All Events</option>
                 </select>
             </div>
+            <div class="filter-group">
+                <label for="filter-from">From</label>
+                <input type="datetime-local" id="filter-from">
+            </div>
+            <div class="filter-group">
+                <label for="filter-to">To</label>
+                <input type="datetime-local" id="filter-to">
+            </div>
             <div class="filter-actions">
+                <a class="btn btn-ghost" id="export-csv" href="/api/events?format=csv">Export CSV</a>
+                <a class="btn btn-ghost" id="export-json" href="/api/events?format=json">Export JSON</a>
                 <button class="btn btn-ghost" id="clear-filters" type="button">Clear filters</button>
             </div>
         </section>
@@ -80,6 +90,10 @@
                         </thead>
                         <tbody id="events-body"></tbody>
                     </table>
+                </div>
+                <div class="pagination-controls">
+                    <span id="events-count" aria-live="polite"></span>
+                    <button class="btn btn-ghost hidden" id="load-more" type="button">Load more</button>
                 </div>
             </section>
         </main>

@@ -1,6 +1,9 @@
 package server
 
 import (
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
 	"testing"
 	"time"
 )
@@ -120,5 +123,57 @@ func TestNewRateLimiterRejectsInvalidConfiguration(t *testing.T) {
 			}()
 			newRateLimiter(tc.rate, tc.period)
 		})
+	}
+}
+
+
+func TestClientIPUsesRemoteAddressUnlessProxyIsTrusted(t *testing.T) {
+	t.Setenv("DASHBOARD_TRUSTED_PROXIES", "10.0.0.0/8")
+	trusted := trustedProxyPrefixes()
+
+	tests := []struct {
+		name       string
+		remoteAddr string
+		forwarded  string
+		want       string
+	}{
+		{name: "direct client cannot spoof header", remoteAddr: "198.51.100.10:1234", forwarded: "203.0.113.99", want: "198.51.100.10"},
+		{name: "untrusted proxy cannot spoof header", remoteAddr: "192.0.2.10:1234", forwarded: "203.0.113.99", want: "192.0.2.10"},
+		{name: "trusted proxy forwards client", remoteAddr: "10.0.0.2:1234", forwarded: "203.0.113.8", want: "203.0.113.8"},
+		{name: "trusted proxy chain skips trusted hops", remoteAddr: "10.0.0.2:1234", forwarded: "203.0.113.8, 10.0.0.1", want: "203.0.113.8"},
+		{name: "malformed forwarded chain is ignored", remoteAddr: "10.0.0.2:1234", forwarded: "not-an-ip", want: "10.0.0.2"},
+		{name: "missing forwarded header uses proxy address", remoteAddr: "10.0.0.2:1234", want: "10.0.0.2"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			request := httptest.NewRequest(http.MethodGet, "/", nil)
+			request.RemoteAddr = tc.remoteAddr
+			request.Header.Set("X-Forwarded-For", tc.forwarded)
+			if got := clientIP(request, trusted); got != tc.want {
+				t.Fatalf("clientIP() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestTrustedProxyPrefixesRejectInvalidConfiguration(t *testing.T) {
+	t.Setenv("DASHBOARD_TRUSTED_PROXIES", "10.0.0.0/8,invalid")
+	if got := trustedProxyPrefixes(); len(got) != 0 {
+		t.Fatalf("expected invalid trusted proxy configuration to disable trust, got %v", got)
+	}
+}
+
+func TestTrustedProxyPrefixesAcceptsIPsAndCIDRs(t *testing.T) {
+	t.Setenv("DASHBOARD_TRUSTED_PROXIES", "10.0.0.1,2001:db8::/32")
+	got := trustedProxyPrefixes()
+	if len(got) != 2 {
+		t.Fatalf("expected 2 trusted prefixes, got %d", len(got))
+	}
+	if !got[0].Contains(netip.MustParseAddr("10.0.0.1")) {
+		t.Fatal("expected exact IPv4 address to be trusted")
+	}
+	if !got[1].Contains(netip.MustParseAddr("2001:db8::1")) {
+		t.Fatal("expected IPv6 CIDR to be trusted")
 	}
 }
