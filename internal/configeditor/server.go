@@ -1,6 +1,7 @@
 package configeditor
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Guliveer/twitch-miner-go/internal/config"
@@ -21,6 +23,9 @@ import (
 )
 
 var validName = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
+var validBackupID = regexp.MustCompile(`^\d{8}T\d{6}\.\d{9}Z$`)
+
+const backupRetention = 10
 
 var secretFields = map[string][]string{
 	"telegram": {"token", "chat_id"},
@@ -39,6 +44,7 @@ var schema = config.BuildSchemaPayload()
 type Server struct {
 	configDir string
 	mux       *http.ServeMux
+	saveMu    sync.Mutex
 }
 
 // NewServer creates a new Server serving config files from configDir.
@@ -94,6 +100,9 @@ func (s *Server) registerRoutes() {
 
 	s.mux.HandleFunc("/api/schema", s.handleCORS(s.handleSchema))
 	s.mux.HandleFunc("/api/accounts", s.handleCORS(s.handleAccounts))
+	s.mux.HandleFunc("/api/accounts/{name}/backups", s.handleCORS(s.handleBackups))
+	s.mux.HandleFunc("/api/accounts/{name}/backups/{id}", s.handleCORS(s.handleBackup))
+	s.mux.HandleFunc("/api/accounts/{name}/backups/{id}/restore", s.handleCORS(s.handleRestoreBackup))
 	s.mux.HandleFunc("/api/accounts/", s.handleCORS(s.handleAccount))
 	s.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		s.setCORSHeaders(w)
@@ -331,16 +340,52 @@ func (s *Server) loadRaw(name string) (map[string]any, error) {
 }
 
 func (s *Server) saveRaw(name string, cfg map[string]any) error {
+	s.saveMu.Lock()
+	defer s.saveMu.Unlock()
+
 	data, err := yaml.Marshal(cfg)
 	if err != nil {
 		return err
 	}
 	path := s.configPath(name)
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+	mode := os.FileMode(0o600)
+	if info, statErr := os.Stat(path); statErr == nil {
+		mode = info.Mode().Perm()
+		existing, readErr := os.ReadFile(path)
+		if readErr != nil {
+			return readErr
+		}
+		if !bytes.Equal(existing, data) {
+			if err := s.createBackup(name, existing); err != nil {
+				return fmt.Errorf("create configuration backup: %w", err)
+			}
+		}
+	} else if !os.IsNotExist(statErr) {
+		return statErr
+	}
+
+	tmp, err := os.CreateTemp(s.configDir, name+"-*.tmp")
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	tmpPath := tmp.Name()
+	defer os.Remove(tmpPath)
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(mode); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmpPath, path)
 }
 
 func stripSecrets(cfg map[string]any) map[string]any {

@@ -294,6 +294,24 @@ Lifecycle events (`MINER_STARTED`, `MINER_STOPPED`, `MINER_CRASHED`) always bypa
 `telegram`, `discord`, `webhook`, `matrix`, `pushover`, `gotify` — see [Notifications](Notifications) for their fields.
 
 
+## Config editor backup history
+
+The config editor keeps the previous version before each changed save or restore.
+The newest **10** backups per account are retained under `configs/.backups/<account>/`.
+Backups are written through a temporary file and atomic rename, with restrictive
+`0600` permissions. A new config file uses `0600`; updates preserve the existing
+config file's permissions.
+
+Open **Backup History** in the config editor to list versions, inspect a redacted
+line diff against the current file, or restore a selected version. Restoring first
+creates a backup of the current file, validates the selected YAML, and then writes
+it atomically. Invalid backups are never applied. Notification secrets are retained
+in the private backup files for faithful recovery, but are removed from diff
+responses and are not returned by the backup API.
+
+If a backup cannot be created, the save is aborted and the current config remains
+untouched.
+
 ## Validation diagnostics
 
 Configuration validation separates blocking errors from advisory warnings.
