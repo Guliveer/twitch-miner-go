@@ -885,7 +885,7 @@ footer a:hover {
 }
 
 .health-stalled {
-  color: #ff7777;
+  color: var(--dp-color-danger);
 }
 
 .health-awaiting_response,
