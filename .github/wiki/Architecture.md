@@ -275,6 +275,15 @@ are implemented in `internal/twitch/drop_credit.go`. A later observed progress
 advance clears an active stalled cooldown so a recovered streamer can re-enter
 the watch rotation without waiting for the full cooldown period.
 
+## Runtime insights API
+
+The authenticated dashboard exposes lightweight process diagnostics at
+`GET /api/runtime`: uptime, goroutine count, Go heap allocation/in-use values,
+Go runtime system memory, GC cycles, active account count, and tracked/online
+streamer counts. Metrics use Go's standard runtime package and do not add a
+monitoring dependency. CPU utilization and OS resident-set size are not reported:
+the current implementation does not collect those process-level measurements.
+
 ## Event log API
 
 The analytics server exposes the aggregated event history through `GET /api/events`.
