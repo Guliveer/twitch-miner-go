@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/csv"
 	"encoding/json"
 	"net/http"
 	"sort"
@@ -8,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Guliveer/twitch-miner-go/internal/constants"
 	"github.com/Guliveer/twitch-miner-go/internal/logger"
 	"github.com/Guliveer/twitch-miner-go/internal/model"
 )
@@ -96,7 +98,11 @@ type streamerSummary struct {
 	Game              string              `json:"game,omitempty"`
 	ViewersCount      int                 `json:"viewers_count"`
 	Title             string              `json:"title,omitempty"`
-	ActiveDrops       []dropProgressShort `json:"active_drops,omitempty"`
+	ActiveDrops          []dropProgressShort `json:"active_drops,omitempty"`
+	WatchStatus          string              `json:"watch_status"`
+	LastWatchAttemptAt   time.Time           `json:"last_watch_attempt_at,omitempty"`
+	LastWatchAcceptedAt  time.Time           `json:"last_watch_accepted_at,omitempty"`
+	StalledCooldownUntil time.Time           `json:"stalled_cooldown_until,omitempty"`
 }
 
 type dropProgressShort struct {
@@ -106,7 +112,11 @@ type dropProgressShort struct {
 	WatchedMinutes  int    `json:"watched_minutes"`
 	RequiredMinutes int    `json:"required_minutes"`
 	IsClaimable     bool   `json:"is_claimable"`
-	IsClaimed       bool   `json:"is_claimed"`
+	IsClaimed          bool      `json:"is_claimed"`
+	ProgressObserved   bool      `json:"progress_observed"`
+	LastProgressAt     time.Time `json:"last_progress_observed_at,omitempty"`
+	LastObservedMinutes int      `json:"last_observed_minutes"`
+	ProgressAdvanced   bool      `json:"progress_advanced"`
 }
 
 type streamerDetail struct {
@@ -251,6 +261,49 @@ func filterStreamers(streamers []*model.Streamer, r *http.Request) []*model.Stre
 	return filtered
 }
 
+
+func deriveWatchStatus(isOnline bool, stream *model.Stream, now time.Time) string {
+	if !isOnline {
+		return "offline"
+	}
+	if stream == nil || stream.LastMinuteAttemptedAt.IsZero() {
+		return "unknown"
+	}
+	if now.Sub(stream.LastMinuteAttemptedAt) > constants.DropCreditStallThreshold {
+		return "not_watching"
+	}
+	if !stream.StalledCooldownUntil.IsZero() && now.Before(stream.StalledCooldownUntil) {
+		return "stalled"
+	}
+	if stream.LastMinuteCreditedAt.IsZero() || now.Sub(stream.LastMinuteCreditedAt) > constants.DropCreditStallThreshold {
+		return "awaiting_response"
+	}
+
+	observedProgress := false
+	for _, campaign := range stream.Campaigns {
+		for _, drop := range campaign.Drops {
+			if drop == nil || !drop.AwaitingWatchCredit(now) {
+				continue
+			}
+			_, lastProgressAt, advanced, ok := stream.DropCreditSnapshot(drop.ID)
+			if !ok {
+				continue
+			}
+			observedProgress = true
+			if now.Sub(lastProgressAt) > constants.DropCreditStallThreshold {
+				return "stalled"
+			}
+			if advanced {
+				return "healthy"
+			}
+		}
+	}
+	if !observedProgress {
+		return "unknown"
+	}
+	return "monitoring"
+}
+
 // ---- handlers ----
 
 func (s *AnalyticsServer) handleDebug(w http.ResponseWriter, _ *http.Request) {
@@ -318,6 +371,7 @@ func (s *AnalyticsServer) handleStreamers(w http.ResponseWriter, r *http.Request
 	for _, streamer := range streamers {
 		streamer.Mu.RLock()
 		summary := streamerSummary{
+			WatchStatus:       deriveWatchStatus(streamer.IsOnline, streamer.Stream, time.Now()),
 			Account:           streamer.AccountUsername,
 			Username:          streamer.Username,
 			DisplayName:       streamer.DisplayName,
@@ -333,6 +387,9 @@ func (s *AnalyticsServer) handleStreamers(w http.ResponseWriter, r *http.Request
 			summary.Game = streamer.Stream.Game.DisplayName
 		}
 		if streamer.Stream != nil {
+			summary.LastWatchAttemptAt = streamer.Stream.LastMinuteAttemptedAt
+			summary.LastWatchAcceptedAt = streamer.Stream.LastMinuteCreditedAt
+			summary.StalledCooldownUntil = streamer.Stream.StalledCooldownUntil
 			summary.ViewersCount = streamer.Stream.ViewersCount
 			summary.Title = streamer.Stream.Title
 
@@ -347,6 +404,7 @@ func (s *AnalyticsServer) handleStreamers(w http.ResponseWriter, r *http.Request
 						if d == nil {
 							continue
 						}
+						progressMinutes, progressAt, progressAdvanced, progressObserved := streamer.Stream.DropCreditSnapshot(d.ID)
 						reward := d.Benefit
 						if reward == "" {
 							reward = d.Name
@@ -357,8 +415,12 @@ func (s *AnalyticsServer) handleStreamers(w http.ResponseWriter, r *http.Request
 							ProgressPercent: d.PercentageProgress,
 							WatchedMinutes:  d.CurrentMinutesWatched,
 							RequiredMinutes: d.MinutesRequired,
-							IsClaimable:     d.IsClaimable,
-							IsClaimed:       d.IsClaimed,
+							IsClaimable:      d.IsClaimable,
+							IsClaimed:        d.IsClaimed,
+							ProgressObserved:    progressObserved,
+							LastProgressAt:      progressAt,
+							LastObservedMinutes: progressMinutes,
+							ProgressAdvanced:    progressAdvanced,
 						})
 					}
 				}
@@ -567,69 +629,164 @@ func (s *AnalyticsServer) handleFilters(w http.ResponseWriter, _ *http.Request) 
 	})
 }
 
-func (s *AnalyticsServer) handleEventLogs(w http.ResponseWriter, r *http.Request) {
-	accountFilter := strings.ToLower(r.URL.Query().Get("account"))
-	channelFilter := strings.ToLower(r.URL.Query().Get("channel"))
-	categoryFilter := strings.ToLower(r.URL.Query().Get("category"))
-	eventFilter := strings.ToUpper(r.URL.Query().Get("event"))
+type eventLogFilters struct {
+	account  string
+	channel  string
+	category string
+	event    string
+	from     *time.Time
+	to       *time.Time
+	allowed  map[string]bool
+}
 
-	var allowedEvents map[string]bool
-	if categoryFilter != "" {
-		if events, ok := eventCategories[categoryFilter]; ok {
-			allowedEvents = make(map[string]bool, len(events))
-			for _, e := range events {
-				allowedEvents[e] = true
-			}
+func parseEventLogFilters(r *http.Request) (eventLogFilters, string) {
+	query := r.URL.Query()
+	filters := eventLogFilters{
+		account:  strings.ToLower(query.Get("account")),
+		channel:  strings.ToLower(query.Get("channel")),
+		category: strings.ToLower(query.Get("category")),
+		event:    strings.ToUpper(query.Get("event")),
+	}
+	var err error
+	filters.from, err = parseEventTime(query.Get("from"))
+	if err != nil {
+		return filters, "invalid from timestamp; use RFC3339"
+	}
+	filters.to, err = parseEventTime(query.Get("to"))
+	if err != nil {
+		return filters, "invalid to timestamp; use RFC3339"
+	}
+	if filters.from != nil && filters.to != nil && filters.from.After(*filters.to) {
+		return filters, "from timestamp must not be after to timestamp"
+	}
+	if events, ok := eventCategories[filters.category]; filters.category != "" && ok {
+		filters.allowed = make(map[string]bool, len(events))
+		for _, event := range events {
+			filters.allowed[event] = true
 		}
 	}
+	return filters, ""
+}
 
-	var entries []eventLogEntry
-	for _, st := range s.getStreamers() {
-		if accountFilter != "" && !strings.EqualFold(st.AccountUsername, accountFilter) {
+func matchesEventLogFilters(event string, lastAt time.Time, filters eventLogFilters) bool {
+	if filters.event != "" && event != filters.event {
+		return false
+	}
+	if filters.allowed != nil && !filters.allowed[event] {
+		return false
+	}
+	if filters.from != nil && lastAt.Before(*filters.from) {
+		return false
+	}
+	return filters.to == nil || !lastAt.After(*filters.to)
+}
+
+func collectEventLogEntries(streamers []*model.Streamer, filters eventLogFilters) []eventLogEntry {
+	entries := make([]eventLogEntry, 0)
+	for _, streamer := range streamers {
+		if filters.account != "" && !strings.EqualFold(streamer.AccountUsername, filters.account) {
 			continue
 		}
-
-		st.Mu.RLock()
-		streamerName := st.DisplayName
+		streamer.Mu.RLock()
+		streamerName := streamer.DisplayName
 		if streamerName == "" {
-			streamerName = st.Username
+			streamerName = streamer.Username
 		}
-		if channelFilter != "" {
-			usernameMatch := strings.Contains(strings.ToLower(st.Username), channelFilter)
-			displayNameMatch := strings.Contains(strings.ToLower(streamerName), channelFilter)
-			if !usernameMatch && !displayNameMatch {
-				st.Mu.RUnlock()
-				continue
-			}
+		if filters.channel != "" &&
+			!strings.Contains(strings.ToLower(streamer.Username), filters.channel) &&
+			!strings.Contains(strings.ToLower(streamerName), filters.channel) {
+			streamer.Mu.RUnlock()
+			continue
 		}
-		for event, hist := range st.History {
-			if eventFilter != "" && event != eventFilter {
-				continue
-			}
-			if allowedEvents != nil && !allowedEvents[event] {
+		for event, history := range streamer.History {
+			if !matchesEventLogFilters(event, history.LastAt, filters) {
 				continue
 			}
 			entries = append(entries, eventLogEntry{
-				Account:  st.AccountUsername,
+				Account:  streamer.AccountUsername,
 				Streamer: streamerName,
 				Event:    event,
-				Count:    hist.Counter,
-				Amount:   hist.Amount,
-				LastAt:   hist.LastAt,
+				Count:    history.Counter,
+				Amount:   history.Amount,
+				LastAt:   history.LastAt,
 			})
 		}
-		st.Mu.RUnlock()
+		streamer.Mu.RUnlock()
+	}
+	sort.Slice(entries, func(i, j int) bool {
+		if entries[i].LastAt.Equal(entries[j].LastAt) {
+			if entries[i].Account != entries[j].Account {
+				return entries[i].Account < entries[j].Account
+			}
+			if entries[i].Streamer != entries[j].Streamer {
+				return entries[i].Streamer < entries[j].Streamer
+			}
+			return entries[i].Event < entries[j].Event
+		}
+		return entries[i].LastAt.After(entries[j].LastAt)
+	})
+	return entries
+}
+
+func (s *AnalyticsServer) handleEventLogs(w http.ResponseWriter, r *http.Request) {
+	filters, validationError := parseEventLogFilters(r)
+	if validationError != "" {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: validationError})
+		return
+	}
+	entries := collectEventLogEntries(s.getStreamers(), filters)
+
+	switch r.URL.Query().Get("format") {
+	case "csv":
+		writeEventLogsCSV(w, entries)
+		return
+	case "json":
+		w.Header().Set("Content-Disposition", `attachment; filename="event-logs.json"`)
 	}
 
-	if entries == nil {
-		entries = []eventLogEntry{}
+	pagination := parsePagination(r)
+	if pagination.Limit > 0 || pagination.Offset > 0 {
+		writeJSON(w, http.StatusOK, applyPagination(entries, pagination))
+		return
 	}
+	writeJSON(w, http.StatusOK, entries)
+}
 
-	p := parsePagination(r)
-	if p.Limit > 0 || p.Offset > 0 {
-		writeJSON(w, http.StatusOK, applyPagination(entries, p))
-	} else {
-		writeJSON(w, http.StatusOK, entries)
+func parseEventTime(value string) (*time.Time, error) {
+	if value == "" {
+		return nil, nil
+	}
+	parsed, err := time.Parse(time.RFC3339, value)
+	if err != nil {
+		return nil, err
+	}
+	return &parsed, nil
+}
+
+func writeEventLogsCSV(w http.ResponseWriter, entries []eventLogEntry) {
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="event-logs.csv"`)
+	writer := csv.NewWriter(w)
+	if err := writer.Write([]string{"account", "streamer", "event", "count", "amount", "last_at"}); err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if err := writer.Write([]string{
+			entry.Account,
+			entry.Streamer,
+			entry.Event,
+			strconv.Itoa(entry.Count),
+			strconv.Itoa(entry.Amount),
+			entry.LastAt.Format(time.RFC3339Nano),
+		}); err != nil {
+			return
+		}
+	}
+	writer.Flush()
+	if err := writer.Error(); err != nil {
+		// The response may already be partially written; there is no useful
+		// recovery response to send at this point.
+		return
 	}
 }
 

@@ -360,3 +360,17 @@ Keeping them apart means you can expose the dashboard behind your own auth while
 the editor stays strictly local.
 
 </details>
+
+
+---
+
+## Dashboard reverse proxies
+
+The dashboard rate limiter uses the TCP peer address by default. It does not
+trust client-supplied `X-Forwarded-For` values. If the dashboard is behind a
+reverse proxy, set `DASHBOARD_TRUSTED_PROXIES` to a comma-separated list of the
+proxy IP addresses or CIDR ranges (for example, `127.0.0.1,10.0.0.0/8`).
+Forwarded addresses are considered only when the immediate TCP peer is trusted;
+the proxy chain is evaluated from right to left, stopping at the first
+untrusted address. Invalid forwarded chains are ignored. Leave the setting
+unset unless the dashboard is actually reached through a trusted proxy.

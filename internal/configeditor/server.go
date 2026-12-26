@@ -1,6 +1,7 @@
 package configeditor
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Guliveer/twitch-miner-go/internal/config"
@@ -21,6 +23,9 @@ import (
 )
 
 var validName = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
+var validBackupID = regexp.MustCompile(`^\d{8}T\d{6}\.\d{9}Z$`)
+
+const backupRetention = 10
 
 var secretFields = map[string][]string{
 	"telegram": {"token", "chat_id"},
@@ -39,6 +44,7 @@ var schema = config.BuildSchemaPayload()
 type Server struct {
 	configDir string
 	mux       *http.ServeMux
+	saveMu    sync.Mutex
 }
 
 // NewServer creates a new Server serving config files from configDir.
@@ -94,6 +100,9 @@ func (s *Server) registerRoutes() {
 
 	s.mux.HandleFunc("/api/schema", s.handleCORS(s.handleSchema))
 	s.mux.HandleFunc("/api/accounts", s.handleCORS(s.handleAccounts))
+	s.mux.HandleFunc("/api/accounts/{name}/backups", s.handleCORS(s.handleBackups))
+	s.mux.HandleFunc("/api/accounts/{name}/backups/{id}", s.handleCORS(s.handleBackup))
+	s.mux.HandleFunc("/api/accounts/{name}/backups/{id}/restore", s.handleCORS(s.handleRestoreBackup))
 	s.mux.HandleFunc("/api/accounts/", s.handleCORS(s.handleAccount))
 	s.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		s.setCORSHeaders(w)
@@ -253,11 +262,13 @@ func (s *Server) createAccount(w http.ResponseWriter, r *http.Request) {
 		sendJSON(w, http.StatusUnprocessableEntity, map[string]any{"errors": errs})
 		return
 	}
-	if err := s.saveRaw(body.Name, cleanConfig(body.Config)); err != nil {
+	cleaned := cleanConfig(body.Config)
+	warnings := configDiagnostics(cleaned)
+	if err := s.saveRaw(body.Name, cleaned); err != nil {
 		sendError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	sendJSON(w, http.StatusCreated, map[string]string{"name": body.Name, "message": "Account created"})
+	sendJSON(w, http.StatusCreated, map[string]any{"name": body.Name, "message": "Account created", "warnings": warnings})
 }
 
 func (s *Server) updateAccount(w http.ResponseWriter, r *http.Request, name string) {
@@ -287,11 +298,13 @@ func (s *Server) updateAccount(w http.ResponseWriter, r *http.Request, name stri
 		return
 	}
 	merged := mergeSecretsBack(cfg, existing)
-	if err := s.saveRaw(name, cleanConfig(merged)); err != nil {
+	cleaned := cleanConfig(merged)
+	warnings := configDiagnostics(cleaned)
+	if err := s.saveRaw(name, cleaned); err != nil {
 		sendError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	sendJSON(w, http.StatusOK, map[string]string{"name": name, "message": "Account updated"})
+	sendJSON(w, http.StatusOK, map[string]any{"name": name, "message": "Account updated", "warnings": warnings})
 }
 
 func (s *Server) deleteAccount(w http.ResponseWriter, name string) {
@@ -327,16 +340,52 @@ func (s *Server) loadRaw(name string) (map[string]any, error) {
 }
 
 func (s *Server) saveRaw(name string, cfg map[string]any) error {
+	s.saveMu.Lock()
+	defer s.saveMu.Unlock()
+
 	data, err := yaml.Marshal(cfg)
 	if err != nil {
 		return err
 	}
 	path := s.configPath(name)
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+	mode := os.FileMode(0o600)
+	if info, statErr := os.Stat(path); statErr == nil {
+		mode = info.Mode().Perm()
+		existing, readErr := os.ReadFile(path)
+		if readErr != nil {
+			return readErr
+		}
+		if !bytes.Equal(existing, data) {
+			if err := s.createBackup(name, existing); err != nil {
+				return fmt.Errorf("create configuration backup: %w", err)
+			}
+		}
+	} else if !os.IsNotExist(statErr) {
+		return statErr
+	}
+
+	tmp, err := os.CreateTemp(s.configDir, name+"-*.tmp")
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	tmpPath := tmp.Name()
+	defer os.Remove(tmpPath)
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(mode); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmpPath, path)
 }
 
 func stripSecrets(cfg map[string]any) map[string]any {
@@ -440,6 +489,19 @@ func removeEmpty(v any) any {
 	return v
 }
 
+
+func configDiagnostics(cfg map[string]any) []config.Diagnostic {
+	data, err := yaml.Marshal(cfg)
+	if err != nil {
+		return nil
+	}
+	var typed config.AccountConfig
+	if err := yaml.Unmarshal(data, &typed); err != nil {
+		return nil
+	}
+	return config.Diagnose(&typed)
+}
+
 func validateConfig(cfg map[string]any) []string {
 	var errs []string
 
@@ -491,14 +553,6 @@ func validateConfig(cfg map[string]any) []string {
 	}
 	errs = append(errs, validateBadgeWatcherConfig(cfg)...)
 
-	if sd, ok := cfg["streamer_defaults"].(map[string]any); ok {
-		if sd["make_predictions"] == true {
-			if _, hasBet := sd["bet"]; !hasBet {
-				errs = append(errs, "make_predictions is enabled in streamer_defaults but no bet config is set")
-			}
-		}
-	}
-
 	validateDuration(cfg, "category_watcher", "poll_interval", &errs)
 	validateDuration(cfg, "team_watcher", "poll_interval", &errs)
 	validateDuration(cfg, "badge_watcher", "poll_interval", &errs)
@@ -530,13 +584,7 @@ func validateBadgeWatcherConfig(cfg map[string]any) []string {
 	if ok && (limit < 1 || limit > 2) {
 		return []string{"badge_watcher.streamer_limit must be between 1 and 2"}
 	}
-	priorities, _ := cfg["priority"].([]any)
-	for _, priority := range priorities {
-		if strings.EqualFold(fmt.Sprint(priority), "BADGES") {
-			return nil
-		}
-	}
-	return []string{"badge_watcher is enabled but BADGES is absent from priority"}
+	return nil
 }
 
 func validateDuration(cfg map[string]any, section, field string, errs *[]string) {

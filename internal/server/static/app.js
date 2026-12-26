@@ -97,6 +97,35 @@
     refresh();
   }
 
+  function formatTimestamp(iso) {
+    if (!iso) return "Unknown";
+    var date = new Date(iso);
+    if (Number.isNaN(date.getTime()) || date.getUTCFullYear() <= 1) return "Unknown";
+    return date.toLocaleString();
+  }
+
+  function renderWatchHealth(streamer) {
+    var status = streamer.watch_status || "unknown";
+    var labels = {
+      healthy: "Progress updating",
+      monitoring: "Monitoring first progress update",
+      stalled: "Progress stalled",
+      not_watching: "Not currently watched",
+      awaiting_response: "No recent watch-event response",
+      offline: "Offline",
+      unknown: "Unknown",
+    };
+    var label = labels[status] || labels.unknown;
+    return (
+      '<div class="watch-health">' +
+      '<div class="watch-health-header"><span>Watch health</span><span class="badge health-' + escapeHTML(status) + '">' + escapeHTML(label) + "</span></div>" +
+      '<div class="watch-health-meta">Last event attempt: ' + escapeHTML(formatTimestamp(streamer.last_watch_attempt_at)) + "</div>" +
+      '<div class="watch-health-meta">Last Spade response: ' + escapeHTML(formatTimestamp(streamer.last_watch_accepted_at)) + "</div>" +
+      (streamer.stalled_cooldown_until ? '<div class="watch-health-meta">Cooldown until: ' + escapeHTML(formatTimestamp(streamer.stalled_cooldown_until)) + "</div>" : "") +
+      "</div>"
+    );
+  }
+
   // ── Drops rendering ────────────────────────────────────────────────────
   function renderDrops(drops) {
     if (!drops || drops.length === 0) return "";
@@ -140,6 +169,11 @@
             "/" +
             d.required_minutes +
             "m)</div>" +
+            '<div class="drop-progress-meta">' +
+            (d.progress_observed
+              ? "Last observed progress: " + d.last_observed_minutes + "m · observed " + formatTimestamp(d.last_progress_observed_at)
+              : "Progress observation: unknown") +
+            "</div>" +
             "</div>"
           );
         })
@@ -172,7 +206,40 @@
         var viewersText = s.is_online ? s.viewers_count + " viewers" : "";
         var details = [gameText, viewersText].filter(Boolean).join(" · ");
 
-        return '<div class="streamer-card ' + statusClass + '">' + '  <div class="name"><a href="' + escapeHTML(s.streamer_url) + '" target="_blank">' + escapeHTML(s.display_name || s.username) + "</a>" + accountBadge + "</div>" + '  <div class="status">' + '    <span class="badge ' + statusClass + '">' + statusText + "</span>" + categoryBadge + "  </div>" + '  <div class="details">' + '    <span class="points">' + formatPoints(s.channel_points) + " pts</span>" + (details ? " · " + details : "") + (s.title ? "<br><em>" + escapeHTML(s.title) + "</em>" : "") + "  </div>" + renderDrops(s.active_drops) + "</div>";
+        return '<div class="streamer-card ' + statusClass + '">' + '  <div class="name"><a href="' + escapeHTML(s.streamer_url) + '" target="_blank">' + escapeHTML(s.display_name || s.username) + "</a>" + accountBadge + "</div>" + '  <div class="status">' + '    <span class="badge ' + statusClass + '">' + statusText + "</span>" + categoryBadge + "  </div>" + '  <div class="details">' + '    <span class="points">' + formatPoints(s.channel_points) + " pts</span>" + (details ? " · " + details : "") + (s.title ? "<br><em>" + escapeHTML(s.title) + "</em>" : "") + "  </div>" + renderWatchHealth(s) + renderDrops(s.active_drops) + "</div>";
+      })
+      .join("");
+  }
+
+  function formatBytes(bytes) {
+    if (!Number.isFinite(bytes) || bytes < 0) return "Unknown";
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
+    if (bytes < 1024 * 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+    return (bytes / (1024 * 1024 * 1024)).toFixed(2) + " GB";
+  }
+
+  function formatUptime(seconds) {
+    var total = Math.max(0, Math.floor(seconds || 0));
+    var days = Math.floor(total / 86400);
+    var hours = Math.floor((total % 86400) / 3600);
+    var minutes = Math.floor((total % 3600) / 60);
+    return (days ? days + "d " : "") + hours + "h " + minutes + "m";
+  }
+
+  function renderRuntime(metrics) {
+    var values = [
+      ["Uptime", formatUptime(metrics.uptime_seconds)],
+      ["Goroutines", Number(metrics.goroutines || 0).toLocaleString()],
+      ["Heap in use", formatBytes(metrics.heap_in_use_bytes)],
+      ["Heap allocated", formatBytes(metrics.heap_alloc_bytes)],
+      ["Go runtime system memory", formatBytes(metrics.sys_bytes)],
+      ["GC cycles", Number(metrics.num_gc || 0).toLocaleString()],
+      ["Active accounts", Number(metrics.active_accounts || 0).toLocaleString()],
+      ["Streamers", Number(metrics.online_streamers || 0).toLocaleString() + " online / " + Number(metrics.total_streamers || 0).toLocaleString() + " tracked"],
+    ];
+    document.getElementById("runtime-metrics").innerHTML = values
+      .map(function (item) {
+        return '<div class="runtime-card"><span class="runtime-label">' + escapeHTML(item[0]) + '</span><strong class="runtime-value">' + escapeHTML(item[1]) + "</strong></div>";
       })
       .join("");
   }
@@ -211,9 +278,14 @@
     try {
       var filterQuery = buildFilterParams();
       var separator = filterQuery ? "?" + filterQuery : "";
-      var results = await Promise.all([fetchJSON("/api/streamers" + separator), fetchJSON("/api/stats" + separator)]);
+      var results = await Promise.all([
+        fetchJSON("/api/streamers" + separator),
+        fetchJSON("/api/stats" + separator),
+        fetchJSON("/api/runtime"),
+      ]);
       renderStreamers(results[0]);
       renderStats(results[1]);
+      renderRuntime(results[2]);
       setStatus("", "");
     } catch (err) {
       console.error("Dashboard refresh error:", err);

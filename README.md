@@ -453,6 +453,7 @@ For example, for user `guliveer_` the Telegram token variable is `TELEGRAM_TOKEN
 | `TWITCH_CLIENT_ID_IOS`      | Twitch iOS client ID (falls back to built-in default if unset)                                | built-in default |
 | `DASHBOARD_USER`            | Username for analytics dashboard HTTP basic auth                                              | _(disabled)_     |
 | `DASHBOARD_PASSWORD_SHA256` | SHA-256 hash of the dashboard password                                                        | _(none)_         |
+| `DASHBOARD_TRUSTED_PROXIES` | Comma-separated trusted proxy IPs/CIDRs allowed to supply `X-Forwarded-For`                 | _(none)_         |
 | `RUN_OWNER_ACCOUNTS`        | Set to `true` to also run the maintainer's own account configs included in the repository     | `false`          |
 | `DB_ENABLED`                | Set to `true` to use PostgreSQL-backed account store instead of YAML files                    | `false`          |
 | `DB_DSN`                    | PostgreSQL connection string (required when `DB_ENABLED=true`)                                | _(unset)_        |

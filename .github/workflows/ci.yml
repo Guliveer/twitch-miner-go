@@ -18,7 +18,7 @@ on:
       - 'tools/**'
       - '.github/**'
   pull_request:
-    branches: [main]
+    branches: [main, feat/dashboard-and-config-improvements]
     # The version bump is derived from the PR title, so a title edit must
     # re-validate the VERSION file. An edit keeps the head commit unchanged,
     # so only the title-driven jobs run and the code checks are skipped below.
@@ -192,8 +192,38 @@ jobs:
             echo "❌ Tests failed — check logs for details" >> "$GITHUB_STEP_SUMMARY"
           fi
 
+  race:
+    if: github.event.action != 'edited'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: "go.mod"
+          cache: true
+
+      - name: Download dependencies
+        run: go mod download
+
+      - name: Race detector
+        id: race
+        run: go test -race ./...
+
+      - name: Summary
+        if: always()
+        run: |
+          echo "## Race Detector" >> "$GITHUB_STEP_SUMMARY"
+          if [ "${{ steps.race.outcome }}" = "success" ]; then
+            echo "✅ No data races found" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "❌ Race detector failed — check logs for details" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   build:
-    needs: [vet, lint, test]
+    needs: [vet, lint, test, race]
     if: github.event.action != 'edited'
     runs-on: ubuntu-latest
     steps:

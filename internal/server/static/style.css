@@ -849,3 +849,120 @@ footer a:hover {
     transition-duration: 0.01ms !important;
   }
 }
+
+
+/* ─── Watch health diagnostics ────────────────────────────────────────── */
+
+.watch-health {
+  display: grid;
+  gap: 5px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--dp-color-hairline);
+}
+
+.watch-health-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--dp-color-meta);
+  font-size: var(--dp-type-label);
+  letter-spacing: var(--dp-tracking-label);
+  text-transform: uppercase;
+}
+
+.watch-health-meta,
+.drop-progress-meta {
+  color: var(--dp-color-meta);
+  font-family: var(--dp-typography-mono);
+  font-size: var(--dp-type-label);
+  line-height: 1.5;
+}
+
+.health-healthy {
+  color: var(--dp-color-bright);
+}
+
+.health-stalled {
+  color: var(--dp-color-danger);
+}
+
+.health-awaiting_response,
+.health-not_watching,
+.health-unknown,
+.health-offline {
+  color: var(--dp-color-meta);
+}
+
+.drop-progress-meta {
+  margin-top: 4px;
+}
+
+/* ─── Runtime insights ────────────────────────────────────────────────── */
+
+.runtime-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 10px;
+}
+
+.runtime-card {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--dp-color-hairline);
+  border-radius: var(--dp-radius-panel);
+  background: var(--dp-color-surface);
+}
+
+.runtime-label {
+  color: var(--dp-color-meta);
+  font-size: var(--dp-type-label);
+  letter-spacing: var(--dp-tracking-label);
+  text-transform: uppercase;
+}
+
+.runtime-value {
+  color: var(--dp-color-bright);
+  font-family: var(--dp-typography-mono);
+  font-size: var(--dp-type-heading);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+/* ─── Event log pagination ────────────────────────────────────────────── */
+
+.pagination-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 0;
+  color: var(--dp-color-meta);
+  font-size: var(--dp-type-small);
+}
+
+#filter-bar input[type='datetime-local'] {
+  min-width: 190px;
+}
+
+@media (max-width: 900px) {
+  .filter-group input[type='datetime-local'] {
+    min-width: 140px;
+  }
+}
+
+@media (max-width: 560px) {
+  .filter-group input[type='datetime-local'] {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .pagination-controls {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}

@@ -82,6 +82,7 @@ internal/
 │   └── team.go          Discover streams by Twitch team (poll loop)
 │
 ├── server/              Built-in HTTP analytics server
+│   ├── streams_api.go   Streamer, stats, and paginated event-log APIs; event logs support filtered CSV/JSON exports
 │   ├── analytics.go     Dashboard data, route registration, HTTP Basic Auth
 │   ├── handlers.go      HTTP handlers (health, streamers, stats, test-notification, etc.)
 │   └── accounts_api.go  REST API for account CRUD (DB mode only; returns 501 otherwise)
@@ -245,3 +246,53 @@ Event fires in miner/
 **One config-editor package serves both entry points.** `internal/configeditor` is imported by the main binary to embed the editor on `127.0.0.1:8070`, and by the standalone `cmd/config-editor` binary. This keeps the editor UI and save/validation logic in a single place, so the embedded and standalone variants never drift apart.
 
 **The tray is a thin launcher, not a feature dependency.** `internal/tray` only opens URLs and triggers graceful shutdown through the root context. The miner core does not import `tray`, and the tray can be compiled out via `-no-tray` / `NO_TRAY` without affecting any mining logic.
+
+
+## Watch health diagnostics
+
+The analytics `/api/streamers` response includes a per-streamer `watch_status`
+derived from the watch-event attempt/response timestamps and observed Twitch Drop
+inventory progress. Statuses are:
+
+- `healthy`: Drop progress has advanced recently while watch events are being
+  sent and accepted.
+- `monitoring`: an initial progress baseline exists, but no progress advance
+  has been observed yet.
+- `stalled`: an eligible Drop has not advanced beyond
+  `DropCreditStallThreshold`, or the streamer is in the existing stalled cooldown.
+- `not_watching`: no recent minute-watched event attempt is available.
+- `awaiting_response`: attempts are recent, but no recent successful Spade response
+  is available.
+- `offline`: Twitch currently reports the streamer offline.
+- `unknown`: required telemetry or eligible Drop progress is unavailable.
+
+The dashboard also shows the last event attempt, last successful Spade response,
+and the last observed inventory progress value/time. An initial baseline is
+shown as monitoring, not healthy. A successful Spade response is not
+presented as proof of watch credit: only observed Twitch inventory progress can
+confirm that credit advanced. The existing stall detector and cooldown behavior
+are implemented in `internal/twitch/drop_credit.go`. A later observed progress
+advance clears an active stalled cooldown so a recovered streamer can re-enter
+the watch rotation without waiting for the full cooldown period.
+
+## Runtime insights API
+
+The authenticated dashboard exposes lightweight process diagnostics at
+`GET /api/runtime`: uptime, goroutine count, Go heap allocation/in-use values,
+Go runtime system memory, GC cycles, active account count, and tracked/online
+streamer counts. Metrics use Go's standard runtime package and do not add a
+monitoring dependency. CPU utilization and OS resident-set size are not reported:
+the current implementation does not collect those process-level measurements.
+
+## Event log API
+
+The analytics server exposes the aggregated event history through `GET /api/events`.
+Account, channel, category, and event filters can be combined with inclusive RFC 3339
+`from` and `to` timestamps. Use `limit` and `offset` for bounded pagination;
+the response includes the total number of matching rows and the current page.
+
+Set `format=csv` or `format=json` to download the complete filtered result set.
+CSV columns are `account`, `streamer`, `event`, `count`, `amount`, and
+`last_at`. These are aggregated history counters and their last-update timestamps,
+not a raw record of every individual event. Severity filtering is not available
+because the stored event history does not currently include severity metadata.

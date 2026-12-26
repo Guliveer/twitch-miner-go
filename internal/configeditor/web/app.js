@@ -26,6 +26,81 @@
   async function createConfig(name, config) { return api('POST', '/accounts', { name, config }); }
   async function deleteConfig(name) { return api('DELETE', '/accounts/' + encodeURIComponent(name)); }
 
+  async function fetchBackups(name) {
+    return api('GET', '/accounts/' + encodeURIComponent(name) + '/backups');
+  }
+
+  async function fetchBackupDiff(name, id) {
+    return api('GET', '/accounts/' + encodeURIComponent(name) + '/backups/' + encodeURIComponent(id));
+  }
+
+  async function restoreBackup(name, id) {
+    return api('POST', '/accounts/' + encodeURIComponent(name) + '/backups/' + encodeURIComponent(id) + '/restore');
+  }
+
+  function showBackupDiff(name, id) {
+    fetchBackupDiff(name, id).then((result) => {
+      const pre = el('pre', { className: 'backup-diff' }, (result.diff || []).join('\n'));
+      showModal('Backup Diff · ' + id, pre, [
+        { label: 'Close', class: 'btn-primary' },
+      ]);
+    }).catch((err) => showToast('Could not load backup diff: ' + err.message, 'error'));
+  }
+
+  function confirmBackupRestore(name, id) {
+    const body = el('div', {}, [
+      el('p', {}, 'Restore the configuration saved in backup ' + id + '?'),
+      el('p', {}, 'The current configuration will be backed up before it is replaced.'),
+    ]);
+    showModal('Restore Configuration', body, [
+      { label: 'Cancel', class: 'btn-ghost' },
+      {
+        label: 'Restore', class: 'btn-primary', action: async () => {
+          try {
+            await restoreBackup(name, id);
+            showToast('Configuration restored!', 'success');
+            await selectAccount(name);
+          } catch (err) {
+            showToast('Restore failed: ' + err.message, 'error');
+          }
+        },
+      },
+    ]);
+  }
+
+  async function handleBackupHistory() {
+    if (!currentAccount) return;
+    try {
+      const backups = await fetchBackups(currentAccount);
+      if (!backups.length) {
+        showModal('Backup History', 'No backups are available for this account yet.', [
+          { label: 'Close', class: 'btn-primary' },
+        ]);
+        return;
+      }
+      const list = el('div', { className: 'backup-list' });
+      backups.forEach((backup) => {
+        const created = new Date(backup.created_at).toLocaleString();
+        const item = el('div', { className: 'backup-item' }, [
+          el('div', { className: 'backup-meta' }, [
+            el('strong', {}, created),
+            el('small', {}, (backup.size_bytes / 1024).toFixed(1) + ' KB · ' + backup.id),
+          ]),
+          el('div', { className: 'backup-actions' }, [
+            el('button', { type: 'button', className: 'btn btn-ghost', onclick: () => showBackupDiff(currentAccount, backup.id) }, 'View diff'),
+            el('button', { type: 'button', className: 'btn btn-primary', onclick: () => confirmBackupRestore(currentAccount, backup.id) }, 'Restore'),
+          ]),
+        ]);
+        list.appendChild(item);
+      });
+      showModal('Backup History', list, [
+        { label: 'Close', class: 'btn-primary' },
+      ]);
+    } catch (err) {
+      showToast('Could not load backup history: ' + err.message, 'error');
+    }
+  }
+
   // ─── DOM Helpers ───
 
   function el(tag, attrs, children) {
@@ -1089,7 +1164,7 @@
   function validateForm(config) {
     const errors = [];
     const maxWatch = config.max_watch_streams;
-    if (maxWatch !== undefined && maxWatch < 1) errors.push('Max watch streams must be at least 1');
+    if (maxWatch !== undefined && maxWatch < 0) errors.push('Max watch streams must be non-negative (0 = unlimited)');
 
     const hasStreamers = config.streamers && config.streamers.length > 0;
     const hasFollowers = config.followers && config.followers.enabled;
@@ -1111,10 +1186,6 @@
 
     if (config.team_watcher?.enabled && (!config.team_watcher.teams || config.team_watcher.teams.length === 0)) {
       errors.push('Team watcher is enabled but no teams added');
-    }
-
-    if (config.streamer_defaults?.make_predictions === true && !config.streamer_defaults?.bet) {
-      errors.push('Predictions enabled but no bet settings configured');
     }
 
     validateDurationField(config.category_watcher?.poll_interval, 'Category watcher poll_interval', errors);
@@ -1140,6 +1211,21 @@
   function getNumFloat(id) { const v = getVal(id); return v ? parseFloat(v) : null; }
   function markDirty() { isDirty = true; }
 
+  function showConfigWarnings(warnings) {
+    if (!Array.isArray(warnings) || warnings.length === 0) return;
+    const list = el('ul');
+    warnings.forEach((warning) => {
+      const message = typeof warning === 'string'
+        ? warning
+        : (warning.field ? warning.field + ': ' : '') + warning.message +
+          (warning.suggestion ? ' ' + warning.suggestion : '');
+      list.appendChild(el('li', {}, message));
+    });
+    showModal('Configuration Warnings', list, [
+      { label: 'OK', class: 'btn-primary' },
+    ]);
+  }
+
   // ─── Actions ───
 
   async function handleSave() {
@@ -1155,9 +1241,10 @@
       return;
     }
     try {
-      await saveConfig(currentAccount, config);
+      const result = await saveConfig(currentAccount, config);
       isDirty = false;
       showToast('Config saved!', 'success');
+      showConfigWarnings(result.warnings);
       accounts = await fetchAccounts();
       renderSidebar();
     } catch (err) {
@@ -1213,8 +1300,9 @@
               streamers: [{ username: 'placeholder' }],
               features: { enable_analytics: true },
             };
-            await createConfig(name, defaultConfig);
+            const result = await createConfig(name, defaultConfig);
             showToast('Account created!', 'success');
+            showConfigWarnings(result.warnings);
             accounts = await fetchAccounts();
             renderSidebar();
             await selectAccount(name);
@@ -1250,6 +1338,7 @@
 
   function setupEventListeners() {
     document.getElementById('save-btn').onclick = handleSave;
+    document.getElementById('backup-history-btn').onclick = handleBackupHistory;
     document.getElementById('delete-btn').onclick = handleDelete;
     document.getElementById('new-account-btn').onclick = handleNewAccount;
 
