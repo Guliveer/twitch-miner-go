@@ -245,7 +245,7 @@ func (m *Miner) Run(ctx context.Context) error {
 		return m.pubsub.Run(ctx)
 	})
 
-	if chatRequired(m.getStreamers()) {
+	if chatRequired(m.getStreamers()) || m.dynamicStreamersNeedChat() {
 		g.Go(func() error {
 			if err := m.chat.Run(ctx); err != nil && ctx.Err() == nil {
 				// IRC is optional; a network failure must not cancel Drop mining.
@@ -370,6 +370,13 @@ func (m *Miner) Run(ctx context.Context) error {
 	}
 
 	return err
+}
+
+func (m *Miner) dynamicStreamersNeedChat() bool {
+	if !m.cfg.CategoryWatcher.Enabled && !m.cfg.TeamWatcher.Enabled && !m.cfg.BadgeWatcher.Enabled {
+		return false
+	}
+	return m.getStreamerDefaults().Chat != model.ChatNever
 }
 
 func chatRequired(streamers []*model.Streamer) bool {
