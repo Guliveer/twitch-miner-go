@@ -341,6 +341,9 @@ func (m *Miner) handleCommunityGoals(_ context.Context, msg *model.Message, stre
 }
 
 func (m *Miner) updateChatPresence(streamer *model.Streamer, isOnline bool) {
+	if m.chat == nil {
+		return
+	}
 	streamer.Mu.RLock()
 	chatPresence := model.ChatNever
 	if streamer.Settings != nil {

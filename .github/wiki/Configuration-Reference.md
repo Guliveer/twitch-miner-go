@@ -16,6 +16,7 @@ Example: `configs/my_user.yaml` → account for Twitch user `my_user`.
 | `watch_streak_minutes` | float | `10` | How long a channel may hold a streak slot before giving way to the next pending channel, whether or not the streak arrived |
 | `preferred_streamers` | list | — | Channel logins that the `PREFERRED` priority picks first, in this order |
 | `proxy` | string | — | HTTP/SOCKS5 proxy for all Twitch API requests. Format: `socks5://host:port` |
+| `irc_address` | string | — | Optional TLS-capable IRC endpoint override, such as a local TLS relay. |
 
 ---
 

@@ -235,7 +235,7 @@ func (m *Miner) Run(ctx context.Context) error {
 		return fmt.Errorf("subscribing to PubSub topics: %w", err)
 	}
 
-	m.chat = chat.NewManager(m.cfg.Username, m.twitch.AuthProvider().AuthToken(), m.log)
+	m.chat = chat.NewManager(m.cfg.Username, m.twitch.AuthProvider().AuthToken(), m.log, m.cfg.IRCAddress)
 	m.syncInitialChatPresence()
 
 	parentCtx := ctx
@@ -245,9 +245,17 @@ func (m *Miner) Run(ctx context.Context) error {
 		return m.pubsub.Run(ctx)
 	})
 
-	g.Go(func() error {
-		return m.chat.Run(ctx)
-	})
+	if chatRequired(m.getStreamers()) {
+		g.Go(func() error {
+			if err := m.chat.Run(ctx); err != nil && ctx.Err() == nil {
+				// IRC is optional; a network failure must not cancel Drop mining.
+				m.log.Warn("IRC chat unavailable; continuing without chat", "error", err)
+			}
+			return nil
+		})
+	} else {
+		m.log.Info("IRC chat disabled; no streamer requires chat presence")
+	}
 
 	startupInitDone := &sync.WaitGroup{}
 	startupInitDone.Add(2)
@@ -362,6 +370,18 @@ func (m *Miner) Run(ctx context.Context) error {
 	}
 
 	return err
+}
+
+func chatRequired(streamers []*model.Streamer) bool {
+	for _, streamer := range streamers {
+		streamer.Mu.RLock()
+		required := streamer.Settings != nil && streamer.Settings.Chat != model.ChatNever
+		streamer.Mu.RUnlock()
+		if required {
+			return true
+		}
+	}
+	return false
 }
 
 func (m *Miner) getStreamerDefaults() *model.StreamerSettings {
