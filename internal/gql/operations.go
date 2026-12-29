@@ -481,10 +481,9 @@ func (c *Client) GetRewardCampaignDistributionTypes(ctx context.Context, groups 
 			c.log.Warn("DropsRewardOptions batch failed; using campaign details fallback", "error", err)
 			continue
 		}
-		for i, raw := range responses {
-			if i >= len(chunk) {
-				break
-			}
+		for i := 0; i < len(chunk) && i < len(responses); i++ {
+			group := chunk[i]
+			raw := responses[i]
 			var payload any
 			if err := json.Unmarshal(raw, &payload); err != nil {
 				continue
@@ -493,7 +492,6 @@ func (c *Client) GetRewardCampaignDistributionTypes(ctx context.Context, groups 
 			if distributionType == "" {
 				continue
 			}
-			group := chunk[i]
 			if result[group.CampaignID] == nil {
 				result[group.CampaignID] = make(map[string]string)
 			}
