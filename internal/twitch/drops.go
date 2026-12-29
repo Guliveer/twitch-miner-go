@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Guliveer/twitch-miner-go/internal/constants"
+	"github.com/Guliveer/twitch-miner-go/internal/gql"
 	"github.com/Guliveer/twitch-miner-go/internal/model"
 )
 
@@ -96,16 +97,24 @@ func (c *Client) syncViewerRewardCampaigns(ctx context.Context, streamers []*mod
 		return nil, false
 	}
 
-	campaignIDs := make([]string, 0, len(available))
+	rewardGroups := make([]gql.RewardGroupRef, 0)
 	for _, raw := range available {
 		var campaign struct {
 			ID string `json:"id"`
+			RewardGroups []struct {
+				ID string `json:"id"`
+			} `json:"rewardGroups"`
 		}
-		if json.Unmarshal(raw, &campaign) == nil && campaign.ID != "" {
-			campaignIDs = append(campaignIDs, campaign.ID)
+		if json.Unmarshal(raw, &campaign) != nil || campaign.ID == "" {
+			continue
+		}
+		for _, group := range campaign.RewardGroups {
+			if group.ID != "" {
+				rewardGroups = append(rewardGroups, gql.RewardGroupRef{CampaignID: campaign.ID, RewardGroupID: group.ID})
+			}
 		}
 	}
-	distributionTypes, err := c.GQL.GetRewardCampaignDistributionTypes(ctx, campaignIDs)
+	distributionTypes, err := c.GQL.GetRewardCampaignDistributionTypes(ctx, rewardGroups)
 	if err != nil {
 		c.Log.Warn("Failed to fetch viewer reward distribution types", "error", err)
 	}

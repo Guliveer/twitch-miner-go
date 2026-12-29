@@ -227,7 +227,7 @@ var (
 		OperationName: "RewardCampaigns",
 		Query: `query RewardCampaigns {
 			rewardCampaignsAvailableToUser {
-				id name status startsAt endsAt isSitewide game { id displayName slug }
+				id name status startsAt endsAt isSitewide game { id displayName slug } allow { channels { id } }
 				rewardGroups {
 					id
 					unlockRequirements { minuteWatchedGoal subsGoal turboSubsGoal eventTriggerGoal }
@@ -245,6 +245,10 @@ var (
 				rewardGroups { id rewards { id distributionType } }
 			}
 		}`,
+	}
+	GQLDropsRewardOptions = GQLOperation{
+		OperationName: "DropsRewardOptions",
+		SHA256Hash:    "3932d925c8b309c72a77288ef9d21b8cfcbc01df6cc3625d428a53dc1306bc6e",
 	}
 	GQLViewerRewardDropInventory = GQLOperation{
 		OperationName: "ViewerRewardDropInventory",
@@ -325,6 +329,7 @@ func AllGQLOperations() []GQLOperation {
 		GQLViewerDropsDashboard,
 		GQLRewardCampaignsDashboard,
 		GQLRewardCampaignTracks,
+		GQLDropsRewardOptions,
 		GQLViewerRewardDropInventory,
 		GQLRewardCampaignProgress,
 		GQLDropCampaignDetails,
