@@ -59,6 +59,10 @@ type AccountConfig struct {
 
 	Proxy string `yaml:"proxy,omitempty" json:"proxy,omitempty"`
 
+	// IRCAddress overrides the default Twitch IRC endpoint. It can point to a
+	// TLS-capable local relay or another compatible IRC endpoint.
+	IRCAddress string `yaml:"irc_address,omitempty" json:"irc_address,omitempty"`
+
 	CategoryWatcher CategoryWatcherConfig `yaml:"category_watcher" json:"category_watcher"`
 
 	BadgeWatcher BadgeWatcherConfig `yaml:"badge_watcher" json:"badge_watcher"`

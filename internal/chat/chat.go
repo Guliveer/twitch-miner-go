@@ -30,10 +30,13 @@ type Manager struct {
 }
 
 // NewManager creates a new IRC chat Manager.
-func NewManager(username, authToken string, log *logger.Logger) *Manager {
+func NewManager(username, authToken string, log *logger.Logger, ircAddress ...string) *Manager {
 	handler := NewHandler(username, log)
 
 	client := twitch.NewClient(username, "oauth:"+authToken)
+	if len(ircAddress) > 0 && ircAddress[0] != "" {
+		client.IrcAddress = ircAddress[0]
+	}
 
 	manager := &Manager{
 		client:    client,
