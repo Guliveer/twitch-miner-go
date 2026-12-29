@@ -15,7 +15,8 @@ type Stream struct {
 
 	HasDropsTag bool       `json:"drops_tags"`
 	Campaigns   []Campaign `json:"campaigns,omitempty"`
-	CampaignIDs []string   `json:"campaign_ids,omitempty"`
+	CampaignIDs       []string   `json:"campaign_ids,omitempty"`
+	RewardCampaignIDs []string   `json:"reward_campaign_ids,omitempty"`
 
 	ViewersCount int `json:"viewers_count"`
 

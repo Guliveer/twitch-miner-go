@@ -408,7 +408,7 @@ func collectOnlineIndices(streamers []*model.Streamer, now time.Time) []int {
 		dropsOnly := s.Settings != nil && s.Settings.DropsOnly
 		// Gate on CampaignIDs (populated at discovery and by updateStream), not
 		// Campaigns, which is only refreshed by the periodic campaign sync.
-		hasCampaignIDs := len(s.Stream.CampaignIDs) > 0
+		hasCampaignIDs := len(s.Stream.CampaignIDs) > 0 || len(s.Stream.RewardCampaignIDs) > 0
 		frozen := s.Stream.IsMinuteWatchStalled(constants.FreezeDetectionThreshold)
 		cooldownUntil := s.Stream.StalledCooldownUntil
 		s.Mu.RUnlock()

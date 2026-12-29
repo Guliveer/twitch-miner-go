@@ -15,6 +15,9 @@ type Drop struct {
 	Benefit              string `json:"benefit"`
 	MinutesRequired      int    `json:"minutes_required"`
 	RequiresSubscription bool   `json:"-"`
+	DistributionType     string `json:"distribution_type,omitempty"`
+	Status               string `json:"status,omitempty"`
+	Categories           []GameInfo `json:"categories,omitempty"`
 
 	HasPreconditionsMet   *bool  `json:"has_preconditions_met,omitempty"`
 	CurrentMinutesWatched int    `json:"current_minutes_watched"`

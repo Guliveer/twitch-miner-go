@@ -159,7 +159,7 @@ func (s *Streamer) DropsCondition() bool {
 	return s.Settings != nil &&
 		s.Settings.ClaimDrops &&
 		s.IsOnline &&
-		len(s.Stream.CampaignIDs) > 0
+		(len(s.Stream.CampaignIDs) > 0 || len(s.Stream.RewardCampaignIDs) > 0)
 }
 
 // HasPointsMultiplier returns true if the viewer has active points multipliers.

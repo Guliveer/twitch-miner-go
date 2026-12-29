@@ -17,6 +17,8 @@ type Campaign struct {
 	IsWithinTimeWindow bool      `json:"dt_match"`
 	Drops              []*Drop   `json:"drops,omitempty"`
 	Channels           []string  `json:"channels,omitempty"`
+	IsViewerReward     bool      `json:"is_viewer_reward,omitempty"`
+	IsSitewide         bool      `json:"is_sitewide,omitempty"`
 }
 
 // NewCampaign creates a Campaign from raw API data.

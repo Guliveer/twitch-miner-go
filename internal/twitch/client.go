@@ -90,6 +90,12 @@ type Client struct {
 	// to prevent notification spam across sync cycles.
 	claimedDrops sync.Map
 
+	// rewardClaims tracks viewer reward groups whose automatic claim was accepted.
+	rewardClaims sync.Map
+
+	// rewardProgress tracks the last reported minute count for viewer reward groups.
+	rewardProgress sync.Map
+
 	// seenClaimable tracks drops that have already been reported as claimable
 	// so we only emit DROP_CLAIM_AVAILABLE once per drop lifetime.
 	seenClaimable sync.Map
