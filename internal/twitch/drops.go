@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Guliveer/twitch-miner-go/internal/constants"
+	"github.com/Guliveer/twitch-miner-go/internal/gql"
 	"github.com/Guliveer/twitch-miner-go/internal/model"
 )
 
@@ -28,11 +29,11 @@ func (c *Client) SyncCampaigns(ctx context.Context, streamers []*model.Streamer)
 
 	campaignIDs := make([]string, 0, len(dashboardCampaigns))
 	for _, raw := range dashboardCampaigns {
-		var campaignID struct {
+		var campaign struct {
 			ID string `json:"id"`
 		}
-		if err := json.Unmarshal(raw, &campaignID); err == nil && campaignID.ID != "" {
-			campaignIDs = append(campaignIDs, campaignID.ID)
+		if json.Unmarshal(raw, &campaign) == nil && campaign.ID != "" {
+			campaignIDs = append(campaignIDs, campaign.ID)
 		}
 	}
 
@@ -45,41 +46,451 @@ func (c *Client) SyncCampaigns(ctx context.Context, streamers []*model.Streamer)
 	}
 
 	activeCampaigns := c.activeCampaigns(campaignDetails)
-
 	activeCampaigns, err = c.syncCampaignsWithInventory(ctx, activeCampaigns)
 	if err != nil {
 		c.Log.Warn("Failed to sync campaigns with inventory", "error", err)
 	}
 
-	if len(activeCampaigns) > 0 {
-		c.prefetchCampaignIDs(ctx, streamers)
-	}
-	for _, streamer := range streamers {
-		streamer.Mu.Lock()
-		if streamer.Settings != nil && streamer.Settings.ClaimDrops {
-			var matchingCampaigns []model.Campaign
-			for _, campaign := range activeCampaigns {
-				if len(campaign.Drops) > 0 && campaignMatchesStreamer(campaign, streamer) {
-					matchingCampaigns = append(matchingCampaigns, *campaign)
-				}
-			}
-			streamer.Stream.Campaigns = matchingCampaigns
-		}
-		streamer.Mu.Unlock()
+	rewardCampaigns, rewardDataAvailable := c.syncViewerRewardCampaigns(ctx, streamers)
+	if rewardDataAvailable {
+		activeCampaigns = append(activeCampaigns, rewardCampaigns...)
 	}
 
-	// Spade acceptance does not prove credit, so drop progress is checked on
-	// every sync to catch streamers whose watch time is not being counted.
+	hasRegularCampaigns := false
+	for _, campaign := range activeCampaigns {
+		if !campaign.IsViewerReward {
+			hasRegularCampaigns = true
+			break
+		}
+	}
+	if hasRegularCampaigns {
+		c.prefetchCampaignIDs(ctx, streamers)
+	}
+
+	c.updateStreamerCampaigns(activeCampaigns, streamers, rewardDataAvailable)
 	c.detectStalledDropCredit(streamers, time.Now())
 
 	if !c.startupDropsLogged {
 		c.startupDropsLogged = true
 		c.logDropStatuses(ctx)
-	} else {
-		c.logUpdatedDropProgress(ctx, streamers)
+	}
+	c.logUpdatedDropProgress(ctx, streamers)
+	return nil
+}
+
+// syncViewerRewardCampaigns loads optional viewer reward data. A failed query leaves the
+// previously synchronized campaign state intact so a transient Twitch outage cannot release slots.
+func (c *Client) syncViewerRewardCampaigns(ctx context.Context, streamers []*model.Streamer) ([]*model.Campaign, bool) {
+	available, availableErr := c.GQL.GetRewardCampaignsDashboard(ctx)
+	if availableErr != nil {
+		c.Log.Warn("Failed to fetch viewer reward campaigns", "error", availableErr)
+	}
+	inventory, inventoryErr := c.GQL.GetViewerRewardDropInventory(ctx)
+	if inventoryErr != nil {
+		c.Log.Warn("Failed to fetch viewer reward progress", "error", inventoryErr)
+	}
+	completedIDs, completedErr := c.GQL.GetCompletedRewardCampaignIDs(ctx)
+	if completedErr != nil {
+		c.Log.Warn("Failed to fetch completed viewer reward campaigns", "error", completedErr)
+	}
+	if availableErr != nil || inventoryErr != nil || completedErr != nil {
+		return nil, false
 	}
 
-	return nil
+	rewardGroups := make([]gql.RewardGroupRef, 0)
+	for _, raw := range available {
+		var campaign struct {
+			ID string `json:"id"`
+			RewardGroups []struct {
+				ID string `json:"id"`
+			} `json:"rewardGroups"`
+		}
+		if json.Unmarshal(raw, &campaign) != nil || campaign.ID == "" {
+			continue
+		}
+		for _, group := range campaign.RewardGroups {
+			if group.ID != "" {
+				rewardGroups = append(rewardGroups, gql.RewardGroupRef{CampaignID: campaign.ID, RewardGroupID: group.ID})
+			}
+		}
+	}
+	distributionTypes, err := c.GQL.GetRewardCampaignDistributionTypes(ctx, rewardGroups)
+	if err != nil {
+		c.Log.Warn("Failed to fetch viewer reward distribution types", "error", err)
+	}
+
+	completed := make(map[string]struct{}, len(completedIDs))
+	for _, id := range completedIDs {
+		completed[id] = struct{}{}
+	}
+	campaigns := parseViewerRewardCampaigns(available, inventory, c.Auth.UserID(), distributionTypes, completed)
+	c.applyPreviouslyClaimedViewerRewards(campaigns)
+	for _, streamer := range streamers {
+		streamer.Mu.RLock()
+		claimEnabled := streamer.Settings != nil && streamer.Settings.ClaimDrops
+		streamer.Mu.RUnlock()
+		if claimEnabled {
+			c.claimViewerRewardGroups(ctx, campaigns)
+			break
+		}
+	}
+	return campaigns, true
+}
+
+// updateStreamerCampaigns assigns eligible regular drops and viewer reward groups to each streamer.
+func (c *Client) updateStreamerCampaigns(campaigns []*model.Campaign, streamers []*model.Streamer, rewardDataAvailable bool) {
+	now := time.Now()
+	for _, streamer := range streamers {
+		streamer.Mu.Lock()
+		if streamer.Settings == nil || !streamer.Settings.ClaimDrops {
+			streamer.Stream.Campaigns = nil
+			streamer.Stream.RewardCampaignIDs = nil
+			streamer.Mu.Unlock()
+			continue
+		}
+
+		var matchingCampaigns []model.Campaign
+		if !rewardDataAvailable {
+			for _, campaign := range streamer.Stream.Campaigns {
+				if campaign.IsViewerReward {
+					matchingCampaigns = append(matchingCampaigns, campaign)
+				}
+			}
+		} else {
+			streamer.Stream.RewardCampaignIDs = nil
+		}
+
+		for _, campaign := range campaigns {
+			if len(campaign.Drops) == 0 {
+				continue
+			}
+			if campaign.IsViewerReward {
+				matchedDrops := rewardCampaignDropsForStreamer(campaign, streamer)
+				if len(matchedDrops) == 0 {
+					continue
+				}
+				matchedCampaign := *campaign
+				matchedCampaign.Drops = matchedDrops
+				matchingCampaigns = append(matchingCampaigns, matchedCampaign)
+				if rewardCampaignNeedsWatch(campaign, streamer, now) {
+					streamer.Stream.RewardCampaignIDs = append(streamer.Stream.RewardCampaignIDs, campaign.ID)
+				}
+				continue
+			}
+			if campaignMatchesStreamer(campaign, streamer) {
+				matchingCampaigns = append(matchingCampaigns, *campaign)
+			}
+		}
+		streamer.Stream.Campaigns = matchingCampaigns
+		streamer.Mu.Unlock()
+	}
+}
+
+type viewerRewardProgressGroup struct {
+	ID string `json:"id"`
+	Self *struct {
+		Status string `json:"status"`
+		CurrentMinutesWatched int `json:"currentMinutesWatched"`
+		GrantCount int `json:"grantCount"`
+	} `json:"self"`
+}
+
+type viewerRewardProgressCampaign struct {
+	ID string `json:"id"`
+	RewardGroups []viewerRewardProgressGroup `json:"rewardGroups"`
+}
+
+type viewerRewardCampaignData struct {
+	ID string `json:"id"`
+	Name string `json:"name"`
+	Status string `json:"status"`
+	StartsAt string `json:"startsAt"`
+	EndsAt string `json:"endsAt"`
+	IsSitewide bool `json:"isSitewide"`
+	Game *struct {
+		ID string `json:"id"`
+		DisplayName string `json:"displayName"`
+		Slug string `json:"slug"`
+	} `json:"game"`
+	Channels []struct { ID string `json:"id"` } `json:"channels"`
+	Allow *struct { Channels []struct { ID string `json:"id"` } `json:"channels"` } `json:"allow"`
+	RewardGroups []viewerRewardGroupData `json:"rewardGroups"`
+}
+
+type viewerRewardGroupData struct {
+	ID string `json:"id"`
+	UnlockRequirements struct {
+		Minutes int `json:"minuteWatchedGoal"`
+		Subs int `json:"subsGoal"`
+		TurboSubs int `json:"turboSubsGoal"`
+		Events int `json:"eventTriggerGoal"`
+	} `json:"unlockRequirements"`
+	Categories []struct {
+		ID string `json:"id"`
+		DisplayName string `json:"displayName"`
+		Slug string `json:"slug"`
+	} `json:"categories"`
+	Rewards []struct {
+		Name string `json:"name"`
+		DistributionType string `json:"distributionType"`
+	} `json:"rewards"`
+}
+
+// parseViewerRewardCampaigns joins available campaign metadata with viewer progress.
+func parseViewerRewardCampaigns(available, inventory []json.RawMessage, userID string, distributionTypes map[string]map[string]string, completedCampaignIDs map[string]struct{}) []*model.Campaign {
+	progress := parseViewerRewardProgress(inventory)
+	campaigns := make([]*model.Campaign, 0, len(available))
+	for _, raw := range available {
+		campaign, err := parseViewerRewardCampaign(raw, progress, userID, distributionTypes, completedCampaignIDs)
+		if err == nil && len(campaign.Drops) > 0 {
+			campaigns = append(campaigns, campaign)
+		}
+	}
+	return campaigns
+}
+
+func parseViewerRewardProgress(inventory []json.RawMessage) map[string]map[string]viewerRewardProgressGroup {
+	progressByCampaign := make(map[string]map[string]viewerRewardProgressGroup)
+	for _, raw := range inventory {
+		var progress viewerRewardProgressCampaign
+		if json.Unmarshal(raw, &progress) != nil || progress.ID == "" {
+			continue
+		}
+		groups := make(map[string]viewerRewardProgressGroup, len(progress.RewardGroups))
+		for _, group := range progress.RewardGroups {
+			if group.ID != "" {
+				groups[group.ID] = group
+			}
+		}
+		progressByCampaign[progress.ID] = groups
+	}
+	return progressByCampaign
+}
+
+func parseViewerRewardCampaign(raw json.RawMessage, progress map[string]map[string]viewerRewardProgressGroup, userID string, distributionTypes map[string]map[string]string, completedCampaignIDs map[string]struct{}) (*model.Campaign, error) {
+	var data viewerRewardCampaignData
+	if err := json.Unmarshal(raw, &data); err != nil {
+		return nil, err
+	}
+	if data.ID == "" {
+		return nil, fmt.Errorf("viewer reward campaign has no ID")
+	}
+	startAt, err := time.Parse(time.RFC3339, data.StartsAt)
+	if err != nil {
+		return nil, fmt.Errorf("parsing viewer reward campaign start time: %w", err)
+	}
+	endAt, err := time.Parse(time.RFC3339, data.EndsAt)
+	if err != nil {
+		return nil, fmt.Errorf("parsing viewer reward campaign end time: %w", err)
+	}
+
+	status := data.Status
+	if status == "" {
+		status = "ACTIVE"
+	}
+	var game *model.GameInfo
+	if data.Game != nil {
+		game = &model.GameInfo{
+			ID: data.Game.ID, Name: data.Game.DisplayName,
+			DisplayName: data.Game.DisplayName, Slug: data.Game.Slug,
+		}
+	}
+	campaign := model.NewCampaign(data.ID, data.Name, status, game, startAt, endAt, nil)
+	campaign.IsViewerReward = true
+	campaign.IsSitewide = data.IsSitewide
+	for _, channel := range data.Channels {
+		if channel.ID != "" {
+			campaign.Channels = append(campaign.Channels, channel.ID)
+		}
+	}
+	if data.Allow != nil {
+		for _, channel := range data.Allow.Channels {
+			if channel.ID != "" && !slices.Contains(campaign.Channels, channel.ID) {
+				campaign.Channels = append(campaign.Channels, channel.ID)
+			}
+		}
+	}
+	for _, group := range data.RewardGroups {
+		_, campaignCompleted := completedCampaignIDs[data.ID]
+		drop, ok := parseViewerRewardGroup(group, progress[data.ID][group.ID], data.ID, userID, startAt, endAt, distributionTypes[data.ID][group.ID], campaignCompleted)
+		if ok {
+			campaign.Drops = append(campaign.Drops, drop)
+		}
+	}
+	retainViewerRewardDrops(campaign)
+	return campaign, nil
+}
+
+func retainViewerRewardDrops(campaign *model.Campaign) {
+	retained := campaign.Drops[:0]
+	for _, drop := range campaign.Drops {
+		if drop.IsWithinTimeWindow || drop.IsClaimable || drop.IsClaimed {
+			retained = append(retained, drop)
+		}
+	}
+	campaign.Drops = retained
+}
+
+func parseViewerRewardGroup(group viewerRewardGroupData, progress viewerRewardProgressGroup, campaignID, userID string, startAt, endAt time.Time, distributionType string, campaignCompleted bool) (*model.Drop, bool) {
+	minutes := group.UnlockRequirements.Minutes
+	if group.ID == "" || minutes <= 0 || group.UnlockRequirements.Subs > 0 ||
+		group.UnlockRequirements.TurboSubs > 0 || group.UnlockRequirements.Events > 0 {
+		return nil, false
+	}
+
+	status, watched := "", 0
+	if progress.Self != nil {
+		status = progress.Self.Status
+		watched = progress.Self.CurrentMinutesWatched
+	}
+
+	var rewardNames []string
+	for _, reward := range group.Rewards {
+		if reward.Name != "" {
+			rewardNames = append(rewardNames, reward.Name)
+		}
+	}
+	rewardName := strings.Join(rewardNames, ", ")
+	if rewardName == "" {
+		rewardName = group.ID
+	}
+
+	drop := model.NewDrop(group.ID, rewardName, rewardNames, minutes, startAt, endAt)
+	for _, category := range group.Categories {
+		if category.ID == "" && category.Slug == "" {
+			continue
+		}
+		drop.Categories = append(drop.Categories, model.GameInfo{
+			ID: category.ID, Name: category.DisplayName,
+			DisplayName: category.DisplayName, Slug: category.Slug,
+		})
+	}
+
+	instanceID := ""
+	if status == "CLAIMABLE" {
+		instanceID = fmt.Sprintf("%s#%s#%s", userID, campaignID, group.ID)
+	}
+	isClaimed := campaignCompleted || status == "CLAIMED" || status == "REDEEMED" ||
+		status == "FULFILLED" || (progress.Self != nil && progress.Self.GrantCount > 0)
+	if isClaimed && status == "" {
+		status = "CLAIMED"
+	}
+	drop.Update(true, watched, instanceID, isClaimed)
+	drop.IsClaimable = status == "CLAIMABLE"
+	drop.DistributionType = distributionType
+	drop.Status = status
+	return drop, true
+}
+
+// rewardCampaignDropsForStreamer returns reward groups eligible for this streamer.
+func rewardCampaignDropsForStreamer(campaign *model.Campaign, streamer *model.Streamer) []*model.Drop {
+	if campaign.IsSitewide {
+		return campaign.Drops
+	}
+	if len(campaign.Channels) > 0 {
+		if slices.Contains(campaign.Channels, streamer.ChannelID) {
+			return campaign.Drops
+		}
+		return nil
+	}
+
+	matched := make([]*model.Drop, 0, len(campaign.Drops))
+	for _, drop := range campaign.Drops {
+		if rewardGroupMatchesStreamer(campaign, drop, streamer) {
+			matched = append(matched, drop)
+		}
+	}
+	return matched
+}
+
+// rewardCampaignNeedsWatch reports whether this streamer can still earn watch-time credit.
+// Claimable rewards remain visible but no longer keep the watch slot occupied.
+func rewardCampaignNeedsWatch(campaign *model.Campaign, streamer *model.Streamer, now time.Time) bool {
+	for _, drop := range rewardCampaignDropsForStreamer(campaign, streamer) {
+		if drop.AwaitingWatchCredit(now) {
+			return true
+		}
+	}
+	return false
+}
+
+// rewardCampaignMatchesStreamer reports whether any unfinished reward group is eligible.
+func rewardCampaignMatchesStreamer(campaign *model.Campaign, streamer *model.Streamer) bool {
+	return len(rewardCampaignDropsForStreamer(campaign, streamer)) > 0
+}
+
+func rewardGroupMatchesStreamer(campaign *model.Campaign, drop *model.Drop, streamer *model.Streamer) bool {
+	if campaign.IsSitewide {
+		return true
+	}
+	categories := drop.Categories
+	if len(categories) == 0 && campaign.Game != nil {
+		categories = []model.GameInfo{*campaign.Game}
+	}
+	if len(categories) == 0 {
+		return false
+	}
+	var gameID, gameName, gameSlug string
+	if streamer.Stream.Game != nil {
+		gameID = streamer.Stream.Game.ID
+		gameName = streamer.Stream.Game.Name
+		gameSlug = streamer.Stream.Game.Slug
+	}
+	categorySlug := streamer.CategorySlug
+
+	for _, category := range categories {
+		if category.ID != "" && category.ID == gameID {
+			return true
+		}
+		if category.Name != "" && category.Name == gameName {
+			return true
+		}
+		slug := category.Slug
+		if slug != "" && (slug == gameSlug || slug == categorySlug) {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *Client) applyPreviouslyClaimedViewerRewards(campaigns []*model.Campaign) {
+	for _, campaign := range campaigns {
+		for _, drop := range campaign.Drops {
+			if _, claimed := c.rewardClaims.Load(campaign.ID + "#" + drop.ID); claimed {
+				drop.IsClaimed = true
+				drop.IsClaimable = false
+				drop.DropInstanceID = ""
+				drop.Status = "CLAIMED"
+			}
+		}
+	}
+}
+
+func (c *Client) claimViewerRewardGroups(ctx context.Context, campaigns []*model.Campaign) {
+	for _, campaign := range campaigns {
+		for _, drop := range campaign.Drops {
+			key := campaign.ID + "#" + drop.ID
+			previous, exists := c.rewardProgress.Load(key)
+			previousMinutes, valid := previous.(int)
+			if !exists || !valid || previousMinutes != drop.CurrentMinutesWatched {
+				drop.IsPrintable = true
+				c.rewardProgress.Store(key, drop.CurrentMinutesWatched)
+			}
+			if !drop.IsClaimable { continue }
+			if _, claimed := c.rewardClaims.Load(key); claimed { drop.IsClaimed, drop.IsClaimable, drop.DropInstanceID, drop.Status = true, false, "", "CLAIMED"; continue }
+			if _, alreadyReported := c.seenClaimable.LoadOrStore(drop.ID, true); !alreadyReported {
+				c.Log.Event(ctx, model.EventDropClaimAvailable, "Viewer reward available to claim: "+drop.Name, "campaign", campaign.Name, "reward", drop.Name, "distribution_type", drop.DistributionType)
+			}
+			instanceID := fmt.Sprintf("%s#%s#%s", c.Auth.UserID(), campaign.ID, drop.ID)
+			claimed, err := c.GQL.ClaimDropRewards(ctx, instanceID)
+			if err != nil || !claimed {
+				if err == nil { err = fmt.Errorf("twitch did not accept the reward claim") }
+				c.Log.Warn("Failed to claim viewer reward", "campaign", campaign.Name, "reward", drop.Name, "error", err); continue
+			}
+			c.rewardClaims.Store(key, true); drop.IsClaimed, drop.IsClaimable, drop.DropInstanceID, drop.Status = true, false, "", "CLAIMED"
+			c.Log.Event(ctx, model.EventDropClaim, "Viewer reward claimed: "+drop.Name, "campaign", campaign.Name, "reward", drop.Name, "distribution_type", drop.DistributionType)
+		}
+	}
 }
 
 func (c *Client) prefetchCampaignIDs(ctx context.Context, streamers []*model.Streamer) {

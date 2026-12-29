@@ -223,6 +223,45 @@ var (
 		OperationName: "ViewerDropsDashboard",
 		SHA256Hash:    "5a4da2ab3d5b47c9f9ce864e727b2cb346af1e3ea8b897fe8f704a97ff017619",
 	}
+	GQLRewardCampaignsDashboard = GQLOperation{
+		OperationName: "RewardCampaigns",
+		Query: `query RewardCampaigns {
+			rewardCampaignsAvailableToUser {
+				id name status startsAt endsAt isSitewide game { id displayName slug } allow { channels { id } }
+				rewardGroups {
+					id
+					unlockRequirements { minuteWatchedGoal subsGoal turboSubsGoal eventTriggerGoal }
+					categories { id displayName slug }
+					rewards { id name thumbnailImage { image1xURL } }
+				}
+			}
+		}`,
+	}
+	GQLRewardCampaignTracks = GQLOperation{
+		OperationName: "RewardCampaignTracks",
+		Query: `query RewardCampaignTracks($id: ID!) {
+			dropsCampaign(id: $id) {
+				id
+				rewardGroups { id rewards { id distributionType } }
+			}
+		}`,
+	}
+	GQLDropsRewardOptions = GQLOperation{
+		OperationName: "DropsRewardOptions",
+		SHA256Hash:    "3932d925c8b309c72a77288ef9d21b8cfcbc01df6cc3625d428a53dc1306bc6e",
+	}
+	GQLViewerRewardDropInventory = GQLOperation{
+		OperationName: "ViewerRewardDropInventory",
+		SHA256Hash:    "828f9f0bdbc735ce3162519717f918b811902984580389a67ad733c684291e62",
+	}
+	GQLRewardCampaignProgress = GQLOperation{
+		OperationName: "RewardCampaignProgress",
+		Query: `query RewardCampaignProgress {
+			currentUser {
+				inventory { completedRewardCampaigns { id } }
+			}
+		}`,
+	}
 	GQLDropCampaignDetails = GQLOperation{
 		OperationName: "DropCampaignDetails",
 		SHA256Hash:    "039277bf98f3130929262cc7c6efd9c141ca3749cb6dca442fc8ead9a53f77c1",
@@ -288,6 +327,11 @@ func AllGQLOperations() []GQLOperation {
 		GQLInventory,
 		GQLMakePrediction,
 		GQLViewerDropsDashboard,
+		GQLRewardCampaignsDashboard,
+		GQLRewardCampaignTracks,
+		GQLDropsRewardOptions,
+		GQLViewerRewardDropInventory,
+		GQLRewardCampaignProgress,
 		GQLDropCampaignDetails,
 		GQLDropsHighlightServiceAvailableDrops,
 		GQLGetIDFromLogin,

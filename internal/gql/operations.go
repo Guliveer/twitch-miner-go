@@ -433,6 +433,213 @@ func (c *Client) GetDropsDashboard(ctx context.Context, status string) ([]json.R
 	return filtered, nil
 }
 
+// GetRewardCampaignsDashboard fetches viewer reward campaigns available to the account.
+func (c *Client) GetRewardCampaignsDashboard(ctx context.Context) ([]json.RawMessage, error) {
+	data, err := c.PostGQL(ctx, constants.GQLRewardCampaignsDashboard, nil)
+	if err != nil {
+		return nil, fmt.Errorf("GetRewardCampaignsDashboard: %w", err)
+	}
+
+	var resp struct {
+		RewardCampaigns []json.RawMessage `json:"rewardCampaignsAvailableToUser"`
+	}
+	if err := json.Unmarshal(data, &resp); err != nil {
+		return nil, fmt.Errorf("parsing GetRewardCampaignsDashboard response: %w", err)
+	}
+	return resp.RewardCampaigns, nil
+}
+
+// RewardGroupRef identifies a viewer reward group for the DropsRewardOptions operation.
+type RewardGroupRef struct {
+	CampaignID    string
+	RewardGroupID string
+}
+
+// GetRewardCampaignDistributionTypes retrieves reward delivery types for each reward group.
+func (c *Client) GetRewardCampaignDistributionTypes(ctx context.Context, groups []RewardGroupRef) (map[string]map[string]string, error) {
+	result := make(map[string]map[string]string)
+	if len(groups) == 0 {
+		return result, nil
+	}
+
+	const batchSize = 20
+	for start := 0; start < len(groups); start += batchSize {
+		end := min(start+batchSize, len(groups))
+		chunk := groups[start:end]
+		ops := make([]constants.GQLOperation, len(chunk))
+		variables := make([]map[string]any, len(chunk))
+		for i, group := range chunk {
+			ops[i] = constants.GQLDropsRewardOptions
+			variables[i] = map[string]any{
+				"campaignID":    group.CampaignID,
+				"rewardGroupID": group.RewardGroupID,
+			}
+		}
+
+		responses, err := c.PostGQLBatch(ctx, ops, variables)
+		if err != nil {
+			c.log.Warn("DropsRewardOptions batch failed; using campaign details fallback", "error", err)
+			continue
+		}
+		for i := 0; i < len(chunk) && i < len(responses); i++ {
+			group := chunk[i]
+			raw := responses[i]
+			var payload any
+			if err := json.Unmarshal(raw, &payload); err != nil {
+				continue
+			}
+			distributionType := findDistributionType(payload)
+			if distributionType == "" {
+				continue
+			}
+			if result[group.CampaignID] == nil {
+				result[group.CampaignID] = make(map[string]string)
+			}
+			result[group.CampaignID][group.RewardGroupID] = distributionType
+		}
+	}
+
+	missingCampaignIDs := make([]string, 0)
+	seen := make(map[string]struct{})
+	for _, group := range groups {
+		if result[group.CampaignID][group.RewardGroupID] != "" {
+			continue
+		}
+		if _, ok := seen[group.CampaignID]; !ok {
+			seen[group.CampaignID] = struct{}{}
+			missingCampaignIDs = append(missingCampaignIDs, group.CampaignID)
+		}
+	}
+	if len(missingCampaignIDs) == 0 {
+		return result, nil
+	}
+
+	fallback, err := c.getRewardCampaignDistributionTypesByCampaign(ctx, missingCampaignIDs)
+	if err != nil {
+		if len(result) == 0 {
+			return nil, fmt.Errorf("GetRewardCampaignDistributionTypes: %w", err)
+		}
+		c.log.Warn("Campaign details fallback for reward distribution types failed", "error", err)
+		return result, nil
+	}
+	for campaignID, groups := range fallback {
+		if result[campaignID] == nil {
+			result[campaignID] = make(map[string]string)
+		}
+		for rewardGroupID, distributionType := range groups {
+			if result[campaignID][rewardGroupID] == "" {
+				result[campaignID][rewardGroupID] = distributionType
+			}
+		}
+	}
+	return result, nil
+}
+
+func findDistributionType(value any) string {
+	switch typed := value.(type) {
+	case map[string]any:
+		if distributionType, ok := typed["distributionType"].(string); ok && distributionType != "" {
+			return distributionType
+		}
+		for _, nested := range typed {
+			if distributionType := findDistributionType(nested); distributionType != "" {
+				return distributionType
+			}
+		}
+	case []any:
+		for _, nested := range typed {
+			if distributionType := findDistributionType(nested); distributionType != "" {
+				return distributionType
+			}
+		}
+	}
+	return ""
+}
+
+func (c *Client) getRewardCampaignDistributionTypesByCampaign(ctx context.Context, campaignIDs []string) (map[string]map[string]string, error) {
+	if len(campaignIDs) == 0 {
+		return map[string]map[string]string{}, nil
+	}
+	ops := make([]constants.GQLOperation, len(campaignIDs))
+	variables := make([]map[string]any, len(campaignIDs))
+	for i, campaignID := range campaignIDs {
+		ops[i] = constants.GQLRewardCampaignTracks
+		variables[i] = map[string]any{"id": campaignID}
+	}
+	responses, err := c.PostGQLBatch(ctx, ops, variables)
+	if err != nil {
+		return nil, fmt.Errorf("getRewardCampaignDistributionTypesByCampaign: %w", err)
+	}
+	result := make(map[string]map[string]string, len(responses))
+	for _, raw := range responses {
+		var response struct {
+			Campaign *struct {
+				ID string `json:"id"`
+				RewardGroups []struct {
+					ID string `json:"id"`
+					Rewards []struct { DistributionType string `json:"distributionType"` } `json:"rewards"`
+				} `json:"rewardGroups"`
+			} `json:"dropsCampaign"`
+		}
+		if err := json.Unmarshal(raw, &response); err != nil || response.Campaign == nil || response.Campaign.ID == "" {
+			continue
+		}
+		groups := make(map[string]string, len(response.Campaign.RewardGroups))
+		for _, group := range response.Campaign.RewardGroups {
+			for _, reward := range group.Rewards {
+				if reward.DistributionType != "" {
+					groups[group.ID] = reward.DistributionType
+					break
+				}
+			}
+		}
+		result[response.Campaign.ID] = groups
+	}
+	return result, nil
+}
+
+// GetViewerRewardDropInventory fetches the viewer's in-progress reward campaigns.
+func (c *Client) GetViewerRewardDropInventory(ctx context.Context) ([]json.RawMessage, error) {
+	data, err := c.PostGQL(ctx, constants.GQLViewerRewardDropInventory, nil)
+	if err != nil { return nil, fmt.Errorf("GetViewerRewardDropInventory: %w", err) }
+	var resp struct { CurrentUser *struct { Inventory *struct { Campaigns []json.RawMessage `json:"viewerRewardDropCampaignsInProgress"` } `json:"inventory"` } `json:"currentUser"` }
+	if err := json.Unmarshal(data, &resp); err != nil { return nil, fmt.Errorf("parsing GetViewerRewardDropInventory response: %w", err) }
+	if resp.CurrentUser == nil || resp.CurrentUser.Inventory == nil { return nil, nil }
+	return resp.CurrentUser.Inventory.Campaigns, nil
+}
+
+// GetCompletedRewardCampaignIDs returns viewer reward campaigns the account has completed.
+func (c *Client) GetCompletedRewardCampaignIDs(ctx context.Context) ([]string, error) {
+	data, err := c.PostGQL(ctx, constants.GQLRewardCampaignProgress, nil)
+	if err != nil {
+		return nil, fmt.Errorf("GetCompletedRewardCampaignIDs: %w", err)
+	}
+
+	var response struct {
+		CurrentUser *struct {
+			Inventory *struct {
+				Campaigns []struct {
+					ID string `json:"id"`
+				} `json:"completedRewardCampaigns"`
+			} `json:"inventory"`
+		} `json:"currentUser"`
+	}
+	if err := json.Unmarshal(data, &response); err != nil {
+		return nil, fmt.Errorf("parsing GetCompletedRewardCampaignIDs response: %w", err)
+	}
+	if response.CurrentUser == nil || response.CurrentUser.Inventory == nil {
+		return nil, nil
+	}
+
+	ids := make([]string, 0, len(response.CurrentUser.Inventory.Campaigns))
+	for _, campaign := range response.CurrentUser.Inventory.Campaigns {
+		if campaign.ID != "" {
+			ids = append(ids, campaign.ID)
+		}
+	}
+	return ids, nil
+}
+
 // GetDropsInventory fetches the user's drop inventory.
 func (c *Client) GetDropsInventory(ctx context.Context) (json.RawMessage, error) {
 	data, err := c.PostGQL(ctx, constants.GQLInventory, nil)
@@ -520,7 +727,7 @@ func (c *Client) ClaimDropRewards(ctx context.Context, dropInstanceID string) (b
 	}
 
 	switch resp.ClaimDropRewards.Status {
-	case "ELIGIBLE_FOR_ALL", "DROP_INSTANCE_ALREADY_CLAIMED":
+	case "ELIGIBLE_FOR_ALL", "LIMITED", "DROP_INSTANCE_ALREADY_CLAIMED":
 		return true, nil
 	default:
 		return false, fmt.Errorf("ClaimDropRewards unexpected status: %s", resp.ClaimDropRewards.Status)

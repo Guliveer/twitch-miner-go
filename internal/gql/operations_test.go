@@ -289,3 +289,35 @@ func TestGetPlaybackAccessToken_PlatformIsNonEmptyString(t *testing.T) {
 		t.Error("platform is empty string, Twitch GQL requires non-empty String!")
 	}
 }
+
+func TestGetRewardCampaignDistributionTypesUsesDropsRewardOptions(t *testing.T) {
+	transport := &mockTransport{respBody: `[{"data":{"dropsRewardOptions":{"distributionType":"CODE"}}}]`}
+	client := newTestGQLClient(transport)
+
+	got, err := client.GetRewardCampaignDistributionTypes(context.Background(), []RewardGroupRef{
+		{CampaignID: "campaign-1", RewardGroupID: "group-1"},
+	})
+	if err != nil {
+		t.Fatalf("GetRewardCampaignDistributionTypes returned an error: %v", err)
+	}
+	if got["campaign-1"]["group-1"] != "CODE" {
+		t.Fatalf("unexpected distribution types: %#v", got)
+	}
+
+	transport.mu.Lock()
+	body := append([]byte(nil), transport.lastBody...)
+	transport.mu.Unlock()
+	var requests []struct {
+		OperationName string         `json:"operationName"`
+		Variables     map[string]any `json:"variables"`
+	}
+	if err := json.Unmarshal(body, &requests); err != nil {
+		t.Fatalf("failed to parse batch request: %v", err)
+	}
+	if len(requests) != 1 || requests[0].OperationName != "DropsRewardOptions" {
+		t.Fatalf("unexpected batch operations: %#v", requests)
+	}
+	if requests[0].Variables["campaignID"] != "campaign-1" || requests[0].Variables["rewardGroupID"] != "group-1" {
+		t.Fatalf("unexpected reward option variables: %#v", requests[0].Variables)
+	}
+}
